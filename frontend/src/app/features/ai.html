@@ -1,0 +1,61 @@
+<div class="page-heading">
+  <div><span class="eyebrow">SUAS CONEXÕES</span><h1>IA e ChatGPT<span class="accent">.</span></h1>
+    <p>Escolha como usar a inteligência artificial nos seus estudos.</p></div>
+</div>
+@if (error()) { <p class="alert error" role="alert">{{error()}}</p> }
+@if (notice()) { <p class="alert" role="status">{{notice()}}</p> }
+@if (state.status(); as status) {
+  @if (status.lastError) { <p class="alert error" role="alert">{{status.lastError}}</p> }
+  <section class="card form-card">
+    <span class="eyebrow">USE SEU PLANO</span><h2>Conecte o ChatGPT</h2>
+    <p>Autorize o EstudaConcursos a usar seu plano ChatGPT em solicitações elegíveis. O uso respeita os limites da sua conta e pode consumir o saldo de créditos do ChatGPT conforme suas configurações.</p>
+    <p class="muted">A conexão vale para seu usuário nesta aplicação local. Você escolhe a conta e as permissões na página oficial da OpenAI.</p>
+    <div class="ai-actions">
+      <button id="chatgpt-connect" class="button primary" [attr.aria-busy]="busyAction() === 'connect:new'" [disabled]="busy()" (click)="connect()">{{busyAction() === 'connect:new' ? 'Abrindo autorização…' : 'Continuar com ChatGPT'}}</button>
+      <a class="text-link" href="https://chatgpt.com/#settings/Usage" target="_blank" rel="noopener noreferrer">Gerenciar uso no ChatGPT ↗</a>
+    </div>
+    <p class="ai-current-source" role="status">{{status.source === 'ChatGpt' ? (status.ready ? 'Usando plano ChatGPT' : 'Plano ChatGPT selecionado · conexão pendente') : 'Usando API key · cobrança separada'}}</p>
+    @if (status.source !== 'ChatGpt') { <button class="text-button" [attr.aria-busy]="busyAction() === 'choose:ChatGpt'" [disabled]="busy()" (click)="choose('ChatGpt')">{{busyAction() === 'choose:ChatGpt' ? 'Selecionando plano…' : 'Selecionar o plano ChatGPT'}}</button> }
+  </section>
+  @for (profile of status.profiles; track profile.id) {
+    <section class="card form-card ai-profile">
+      <div class="section-heading"><h2>{{profile.email || 'Conta ChatGPT'}}</h2><span class="badge">{{profile.label}}</span></div>
+      <p>{{profile.connected ? (profile.planEnabled ? 'Conectada · uso do plano autorizado' : 'Conectada · uso do plano não autorizado') : 'Desconectada'}}</p>
+      @if (status.activeProfileId === profile.id && status.source === 'ChatGpt') { <p class="muted">Conexão selecionada para suas solicitações.</p> }
+      @if (profile.connected && profile.planEnabled) {
+        <label>Modelo disponível na sua conta
+          <select [name]="'model-' + profile.id" [(ngModel)]="selectedModels[profile.id]" [disabled]="busy()">
+            <option value="" disabled>Selecione um modelo</option>
+            @for (model of profile.models; track model.id) { <option [value]="model.id">{{model.name}}</option> }
+          </select>
+        </label>
+        @if (!profile.models.length) { <p class="alert">Nenhum modelo disponível foi retornado. Atualize a lista ou confira as permissões da conexão.</p> }
+        <div class="ai-actions">
+          <button class="button secondary" [attr.aria-busy]="busyAction() === 'choose:' + profile.id" [disabled]="busy() || !selectedModels[profile.id]" (click)="choose('ChatGpt', profile)">{{busyAction() === 'choose:' + profile.id ? 'Salvando seleção…' : 'Usar esta conexão e modelo'}}</button>
+          <button class="text-button" [attr.aria-busy]="busyAction() === 'models:' + profile.id" [disabled]="busy()" (click)="models(profile)">{{busyAction() === 'models:' + profile.id ? 'Atualizando modelos…' : 'Atualizar modelos ↻'}}</button>
+        </div>
+      }
+      <div class="ai-actions">
+        <button class="text-button" [attr.aria-busy]="busyAction() === 'connect:' + profile.id" [disabled]="busy()" (click)="connect(profile)">{{busyAction() === 'connect:' + profile.id ? 'Abrindo autorização…' : profile.connected ? 'Autorizar novamente' : 'Reconectar'}}</button>
+        @if (profile.connected) { <button class="text-button" [attr.aria-busy]="busyAction() === 'disconnect:' + profile.id" [disabled]="busy()" (click)="disconnect(profile)">{{busyAction() === 'disconnect:' + profile.id ? 'Desconectando…' : 'Desconectar'}}</button> }
+      </div>
+    </section>
+  }
+  <section class="card form-card ai-profile">
+    <h2>Usar uma API key</h2>
+    <p>Esta opção usa a chave configurada no servidor e tem cobrança por consumo na OpenAI Platform, separada da assinatura ChatGPT.</p>
+    <p class="muted">{{status.apiKeyConfigured ? 'Há uma chave e um modelo configurados no servidor.' : 'Configure Ai:ApiKey e Ai:Model no appsettings local do servidor para habilitar esta opção.'}}</p>
+    <button class="button ghost" [attr.aria-busy]="busyAction() === 'choose:ApiKey'" [disabled]="busy() || !status.apiKeyConfigured || status.source === 'ApiKey'" (click)="choose('ApiKey')">{{busyAction() === 'choose:ApiKey' ? 'Selecionando API key…' : 'Usar API key · cobrança separada'}}</button>
+    <p class="muted">Ao usar o plano ChatGPT, uma falha ou limite interrompe a solicitação. A aplicação só usa a API key quando você seleciona essa opção.</p>
+  </section>
+} @else { <p class="loading" role="status">Carregando conexões…</p> }
+@if (welcome()) {
+  <div class="ai-modal-backdrop">
+    <section class="card ai-welcome" role="dialog" aria-modal="true" aria-labelledby="chatgpt-welcome-title" (keydown)="welcomeKeys($event)">
+      <h2 id="chatgpt-welcome-title">Você está usando seu plano ChatGPT</h2>
+      <p>As solicitações elegíveis do EstudaConcursos usam seu plano ou saldo de créditos do ChatGPT, conforme os limites e as configurações da sua conta.</p>
+      <p><a class="text-link" href="https://chatgpt.com/#settings/Usage" target="_blank" rel="noopener noreferrer">Gerenciar uso no ChatGPT ↗</a></p>
+      <button id="chatgpt-welcome-dismiss" class="button primary" (click)="dismissWelcome()">Entendi</button>
+    </section>
+  </div>
+}

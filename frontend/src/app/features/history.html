@@ -1,0 +1,81 @@
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">CADA PASSO CONTA</span>
+    <h1>
+      Meu desempenho
+      <span class="accent">.</span>
+    </h1>
+    <p>Revisite suas sessões e acompanhe sua evolução.</p>
+  </div>
+  <a routerLink="/estudar" class="button primary">Nova sessão →</a>
+</div>
+<app-contest-picker (changed)="load()" />
+@if (error()) {
+<p class="alert error" role="alert">{{error()}}</p>
+}
+<section class="card">
+  <div class="section-heading">
+    <h2>Histórico de sessões</h2>
+    <span class="muted">{{data()?.total ?? 0}} sessões</span>
+  </div>
+  @if (data(); as page) {
+  <div class="history-table-wrap">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th scope="col">Sessão</th>
+          <th scope="col">Respondidas</th>
+          <th scope="col">Acertos</th>
+          <th scope="col">Aproveitamento</th>
+          <th scope="col"><span class="sr-only">Ação</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (s of page.items; track s.id) {
+        <tr>
+          <td>
+            <strong>{{s.createdAt | date:'dd/MM/yyyy'}}</strong>
+            <small>{{s.createdAt | date:'HH:mm'}} · {{s.total}} questões</small>
+          </td>
+          <td>{{s.answered}}/{{s.total}}</td>
+          <td>{{s.correct}}</td>
+          <td>
+            {{s.answered ? (s.correct / s.answered * 100).toFixed(0) : '—'}}{{s.answered ? '%' :
+            ''}}
+          </td>
+          <td>
+            <a [routerLink]="['/estudar',s.id]" class="text-link">
+              {{s.answered === s.total ? 'Revisar' : 'Continuar'}} ↗
+            </a>
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (!page.items.length) {
+  <div class="empty-state">
+    <span class="empty-symbol">▥</span>
+    <h3>Sua evolução vai aparecer aqui.</h3>
+    <p>Responda suas primeiras questões para começar a acompanhar os resultados.</p>
+    <a routerLink="/estudar" class="button secondary">Começar a estudar →</a>
+  </div>
+  } @if (page.total > 20) {
+  <div class="pagination">
+    <button class="button ghost" [attr.aria-busy]="loadingPage() === page.page - 1" [disabled]="page.page === 1 || loadingPage() !== null" (click)="load(page.page - 1)">
+      ← Anterior
+    </button>
+    <span>Página {{page.page}}</span>
+    <button
+      class="button ghost"
+      [disabled]="page.page * 20 >= page.total || loadingPage() !== null"
+      [attr.aria-busy]="loadingPage() === page.page + 1"
+      (click)="load(page.page + 1)"
+    >
+      Próxima →
+    </button>
+  </div>
+  } } @else if (!error()) {
+  <p class="loading" role="status">Carregando seu histórico…</p>
+  }
+</section>

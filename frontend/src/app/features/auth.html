@@ -1,0 +1,95 @@
+<div class="auth-layout">
+  <section class="auth-story">
+    <a class="brand light" href="/">
+      <span class="brand-symbol">
+        e
+        <span>.</span>
+      </span>
+      <span>
+        estuda
+        <span class="brand-sub">CONCURSOS</span>
+      </span>
+    </a>
+    <div>
+      <span class="eyebrow light">SEU PRÓXIMO CAPÍTULO</span>
+      <h1>
+        Grandes conquistas
+        <br />
+        começam com
+        <br />
+        <em>pequenos passos.</em>
+      </h1>
+      <p>
+        Organize seu edital, pratique com questões e entenda cada resposta. Seu estudo, com mais
+        direção.
+      </p>
+    </div>
+    <span class="auth-footnote">Um assunto de cada vez. Todos os dias.</span>
+    <div class="story-orbit" aria-hidden="true"></div>
+  </section>
+  <section class="auth-form-wrap">
+    <form #form="ngForm" (ngSubmit)="submit()" class="auth-form">
+      <span class="eyebrow">BEM-VINDO AO SEU ESPAÇO</span>
+      <h2>{{register() ? 'Comece sua jornada.' : 'Bom ter você de volta.'}}</h2>
+      <p class="muted">
+        {{register() ? 'Crie sua conta para organizar os estudos.' : 'Entre e continue de onde
+        parou.'}}
+      </p>
+      @if (register()) {
+      <label>
+        Seu nome
+        <input
+          name="name"
+          [(ngModel)]="name"
+          autocomplete="name"
+          required
+          minlength="2"
+          maxlength="100"
+          placeholder="Como podemos chamar você?"
+        />
+      </label>
+      }
+      <label>
+        {{register() ? 'E-mail' : 'E-mail ou usuário'}}
+        <input
+          [type]="register() ? 'email' : 'text'"
+          name="email"
+          [(ngModel)]="email"
+          [autocomplete]="register() ? 'email' : 'username'"
+          required
+          [email]="register()"
+          maxlength="254"
+          [placeholder]="register() ? 'voce@exemplo.com' : 'Seu e-mail ou usuário'"
+        />
+      </label>
+      <label>
+        Senha
+        <input
+          type="password"
+          name="password"
+          [(ngModel)]="password"
+          [autocomplete]="register() ? 'new-password' : 'current-password'"
+          required
+          [minlength]="register() ? 8 : 1"
+          placeholder="Sua senha"
+        />
+      </label>
+      @if (register()) {
+      <small class="muted">
+        Use pelo menos 8 caracteres, com maiúsculas, minúsculas e números.
+      </small>
+      } @if (error() || auth.connectionError()) {
+      <p class="alert error" role="alert">{{error() || auth.connectionError()}}</p>
+      }
+      <button class="button primary full" [attr.aria-busy]="busy()" [disabled]="form.invalid || busy()">
+        {{busy() ? 'Aguarde…' : register() ? 'Criar minha conta →' : 'Entrar no meu espaço →'}}
+      </button>
+      <p class="auth-switch">
+        {{register() ? 'Já tem uma conta?' : 'Ainda não tem uma conta?'}}
+        <button type="button" class="text-button" (click)="toggle()">
+          {{register() ? 'Entrar' : 'Criar conta'}}
+        </button>
+      </p>
+    </form>
+  </section>
+</div>

@@ -1,0 +1,10 @@
+**/bin
+**/obj
+uploads
+private
+appsettings.*.json
+!appsettings.Development.example.json
+.env
+.env.*
+*.user
+*.log

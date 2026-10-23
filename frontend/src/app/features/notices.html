@@ -1,0 +1,135 @@
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">DO CONTEÚDO AO PLANO</span>
+    <h1>
+      Meus concursos
+      <span class="accent">.</span>
+    </h1>
+    <p>Seu edital se transforma em um mapa de assuntos para estudar.</p>
+  </div>
+</div>
+@if (error()) {
+<p class="alert error" role="alert">{{error()}}</p>
+} @if (success()) {
+<p class="alert success" role="status">{{success()}}</p>
+}
+<div class="two-columns notices-layout">
+  <section>
+    <form #form="ngForm" class="card form-card" (ngSubmit)="upload(form)">
+      <span class="eyebrow">ORGANIZAÇÃO COM IA</span>
+      <h2>Adicione seu edital</h2>
+      <p class="muted">
+        A IA identifica os conteúdos e cria automaticamente os temas que ainda não estão no seu
+        mapa.
+      </p>
+      @if (!ai()) {
+      <p class="alert">
+        A análise com IA está indisponível neste ambiente. Seus temas podem ser cadastrados
+        manualmente enquanto isso.
+      </p>
+      }
+      <label class="upload-area">
+        <span class="upload-icon" aria-hidden="true">↥</span>
+        <strong>{{file ? file.name : 'Selecione o PDF do edital'}}</strong>
+        <span>PDF com texto · até 15 MB</span>
+        <input
+          type="file"
+          accept=".pdf,application/pdf"
+          (change)="choose($event)"
+          aria-label="Selecionar PDF do edital"
+        />
+      </label>
+      <label>
+        Cargo de interesse
+        <span class="optional">se houver mais de um</span>
+        <input
+          name="role"
+          [(ngModel)]="role"
+          maxlength="300"
+          placeholder="Ex.: Analista Administrativo"
+        />
+      </label>
+      <small class="muted">
+        Informe o cargo para analisar o conteúdo correspondente. O texto do PDF será enviado ao
+        serviço de IA. PDFs digitalizados ainda não são reconhecidos nesta versão.
+      </small>
+      <label class="checkbox-label"><input type="checkbox" name="researchAfterAnalysis" [(ngModel)]="researchAfterAnalysis" />
+        <span>Após analisar, buscar questões anteriores da mesma banca para cada tema</span></label>
+      <label>Domínios oficiais para a busca <span class="optional">opcional para VUNESP</span>
+        <input name="sourceDomains" [(ngModel)]="sourceDomains" maxlength="2600" placeholder="Ex.: vunesp.com.br" />
+      </label>
+      <p class="muted">A busca usa a IA e pode levar vários minutos por tema. Cada concurso terá seus próprios temas e questões.
+        Questões só entram nas sessões após a conferência da prova e do gabarito definitivo.</p>
+      <button class="button primary full" [attr.aria-busy]="busyAction() === 'upload'" [disabled]="!file || busy() || !ai()">
+        {{busyAction() === 'upload' ? 'Enviando edital…' : 'Analisar e organizar temas ✧'}}
+      </button>
+    </form>
+    <app-jobs mode="notices" />
+  </section>
+  <section class="card">
+    <div class="section-heading">
+      <h2>Editais enviados</h2>
+      <button class="text-button" [disabled]="updating()" [attr.aria-busy]="updating()" (click)="load(true)">{{updating() ? 'Atualizando…' : 'Atualizar ↻'}}</button>
+    </div>
+    @for (notice of notices(); track notice.id) {
+    <article class="notice-card">
+      <span class="badge">PDF</span>
+      <h3>{{notice.title || notice.fileName}}</h3>
+      <p>{{notice.role || 'Cargo não informado'}}{{notice.board ? ' · ' + notice.board : ''}}</p>
+      <small class="muted">{{notice.createdAt | date:'dd/MM/yyyy'}}</small>
+      <a
+        class="text-link source-note"
+        [href]="'/api/notices/' + notice.id + '/file'"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Abrir edital ↗
+      </a>
+      <div class="ai-actions">
+        <a class="button secondary" routerLink="/temas" (click)="useContest(notice)">Temas deste concurso</a>
+        <a class="button ghost" routerLink="/questoes" (click)="useContest(notice)">Questões e geração com IA</a>
+        <a class="text-link" routerLink="/estudar" (click)="useContest(notice)">Estudar →</a>
+        <button class="text-button" [attr.aria-busy]="busyAction() === 'research:' + notice.id" [disabled]="busy() || !ai() || !notice.topics.length" (click)="research(notice)">{{busyAction() === 'research:' + notice.id ? 'Agendando busca…' : 'Buscar questões por tema ↗'}}</button>
+        <button class="text-button" [attr.aria-busy]="loadingSources().includes(notice.id)" [disabled]="loadingSources().includes(notice.id)" (click)="loadSources(notice)">{{loadingSources().includes(notice.id) ? 'Carregando fontes…' : 'Ver fontes encontradas'}}</button>
+      </div>
+      <details><summary>Banca e fontes oficiais do concurso</summary>
+        <label>Banca <input [(ngModel)]="settings[notice.id].board" maxlength="150" /></label>
+        <label>Domínios permitidos <input [(ngModel)]="settings[notice.id].sourceDomains" placeholder="vunesp.com.br" maxlength="2600" /></label>
+        <label class="checkbox-label"><input type="checkbox" [(ngModel)]="settings[notice.id].researchAfterAnalysis" />Buscar após a análise do edital</label>
+        <button class="button secondary" [attr.aria-busy]="busyAction() === 'settings:' + notice.id" [disabled]="busy()" (click)="saveSettings(notice)">{{busyAction() === 'settings:' + notice.id ? 'Salvando configurações…' : 'Salvar configurações'}}</button>
+      </details>
+      @if (sources()[notice.id]; as found) {
+        <details open><summary>{{found.length}} fontes encontradas por tema</summary>
+          @for (source of found; track source.id) {
+            <article class="notice-topic"><strong>{{source.topicName}}</strong><p>{{source.title}}</p>
+              <a class="text-link" [href]="source.url" target="_blank" rel="noopener noreferrer">Prova / fonte ↗</a>
+              @if (source.answerUrl) { <a class="text-link" [href]="source.answerUrl" target="_blank" rel="noopener noreferrer">Gabarito ↗</a> }
+              <p class="muted">{{source.note}}</p>
+            </article>
+          } @empty { <p>Nenhuma fonte registrada. Acompanhe a busca nos processamentos.</p> }
+        </details>
+      }
+      @if (notice.topics.length) {
+      <details>
+        <summary>{{notice.topics.length}} assuntos identificados</summary>
+        @for (topic of notice.topics; track topic.topicId) {
+        <div class="notice-topic">
+          <strong>{{topic.name || topicName(topic.topicId)}}</strong>
+          <small>Página {{topic.page}}</small>
+          <p>{{topic.evidence}}</p>
+        </div>
+        }
+      </details>
+      } @else {
+      <p class="muted">Acompanhe o resultado da análise na lista de processamentos.</p>
+      }
+    </article>
+    } @empty {
+    <div class="empty-state">
+      <span class="empty-symbol">▧</span>
+      <h3>Seu plano começa pelo edital.</h3>
+      <p>Depois do envio, os documentos e os assuntos identificados aparecerão aqui.</p>
+    </div>
+    }
+  </section>
+</div>

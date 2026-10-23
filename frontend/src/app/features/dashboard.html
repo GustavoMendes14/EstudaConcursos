@@ -1,0 +1,151 @@
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">SEU ESTUDO, COM DIREÇÃO</span>
+    <h1>
+      Vamos avançar, {{auth.user()?.displayName?.split(' ')?.[0]}}
+      <span class="accent">.</span>
+    </h1>
+    <p>Um novo dia para ficar mais perto da sua aprovação.</p>
+  </div>
+  <span class="date-chip">{{today | date:'dd.MM.yyyy'}}</span>
+</div>
+<app-contest-picker (changed)="load()" />
+@if (error()) {
+<div class="alert error" role="alert">
+  {{error()}}
+  <button class="text-button" [disabled]="loading()" [attr.aria-busy]="loading()" (click)="load()">{{loading() ? 'Atualizando…' : 'Tentar novamente'}}</button>
+</div>
+} @if (data(); as d) {
+<section class="dashboard-hero">
+  <div>
+    <span class="eyebrow light">CONSTÂNCIA É O SEU DIFERENCIAL</span>
+    <h2>
+      Seu próximo passo
+      <br />
+      começa com uma questão.
+    </h2>
+    <p>
+      Escolha um assunto, pratique no seu ritmo
+      <br />
+      e entenda o porquê de cada resposta.
+    </p>
+    <a routerLink="/estudar" class="button light-button">
+      Começar a estudar
+      <span>↗</span>
+    </a>
+  </div>
+  <div class="hero-illustration" aria-hidden="true">
+    <div class="orbit orbit-one"></div>
+    <div class="orbit orbit-two"></div>
+    <div class="book-shape">
+      <span></span>
+      <span></span>
+      <span></span>
+      <b>
+        um passo
+        <br />
+        de cada vez.
+      </b>
+    </div>
+    <span class="hero-star">✳</span>
+  </div>
+</section>
+<section class="stats-grid" aria-label="Resumo dos seus estudos">
+  <article class="stat-card">
+    <span class="stat-label">
+      Questões respondidas
+      <span>↗</span>
+    </span>
+    <strong>{{d.answered}}</strong>
+    <small>Prática que vira aprendizado</small>
+  </article>
+  <article class="stat-card">
+    <span class="stat-label">
+      Taxa de acerto
+      <span>◎</span>
+    </span>
+    <strong>
+      {{d.accuracy}}
+      <span>%</span>
+    </strong>
+    <small>{{d.correct}} respostas corretas</small>
+  </article>
+  <article class="stat-card">
+    <span class="stat-label">
+      Temas organizados
+      <span>▤</span>
+    </span>
+    <strong>{{d.topics}}</strong>
+    <small>Seu conteúdo em um só lugar</small>
+  </article>
+  <article class="stat-card">
+    <span class="stat-label">
+      Questões disponíveis
+      <span>▦</span>
+    </span>
+    <strong>{{d.questions}}</strong>
+    <small>Concursos anteriores e IA</small>
+  </article>
+</section>
+<div class="dashboard-bottom">
+  <section class="card">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">CONTINUE SEU CAMINHO</span>
+        <h2>Suas últimas sessões</h2>
+      </div>
+      <a routerLink="/historico" class="text-link">Ver histórico ↗</a>
+    </div>
+    @if (d.recentSessions.length) { @for (s of d.recentSessions; track s.id) {
+    <a class="session-row" [routerLink]="['/estudar',s.id]">
+      <span class="session-icon">▷</span>
+      <div>
+        <strong>Sessão de estudo</strong>
+        <span>{{s.createdAt | date:'dd/MM/yyyy · HH:mm'}} · {{s.total}} questões</span>
+      </div>
+      <span class="session-result">
+        {{s.answered}}/{{s.total}}
+        <small>respondidas</small>
+      </span>
+      <span>↗</span>
+    </a>
+    } } @else {
+    <div class="empty-state compact">
+      <span class="empty-symbol">▷</span>
+      <h3>Sua primeira sessão está por vir.</h3>
+      <p>Adicione questões e comece a construir seu histórico.</p>
+      <a routerLink="/questoes" class="button secondary">Explorar meu banco de questões</a>
+    </div>
+    }
+  </section>
+  <aside class="card getting-started">
+    <span class="eyebrow">DO EDITAL À PRÁTICA</span>
+    <h2>
+      Dê direção
+      <br />
+      ao seu estudo.
+    </h2>
+    <p>Envie seu edital e deixe a IA organizar os assuntos para você.</p>
+    <a routerLink="/editais" class="button secondary full">
+      Adicionar edital
+      <span>＋</span>
+    </a>
+    <div class="steps">
+      <span>
+        <b>01</b>
+        Organize seus temas
+      </span>
+      <span>
+        <b>02</b>
+        Pratique com questões
+      </span>
+      <span>
+        <b>03</b>
+        Aprenda com cada resposta
+      </span>
+    </div>
+  </aside>
+</div>
+} @else if (!error()) {
+<p class="loading" role="status">Preparando seu espaço…</p>
+}

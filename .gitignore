@@ -1,0 +1,34 @@
+# Configuração local e segredos
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Appsettings locais de qualquer ambiente; versionar somente modelos sem segredos
+appsettings*.json
+!appsettings*.example.json
+
+# .NET
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# Angular / Node
+**/node_modules/
+**/.angular/
+**/dist/
+**/coverage/
+
+# Arquivos locais de execução
+*.log
+backend/uploads/
+backend/private/
+
+# Artefatos locais de ferramentas e testes
+**/out-tsc/
+**/*.trx
+.tools/
+artifacts/

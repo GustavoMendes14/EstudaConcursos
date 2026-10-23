@@ -1,0 +1,115 @@
+<div class="page-heading"><div><span class="eyebrow">ENSAIO PARA A SUA CONQUISTA</span><h1>Simulados<span class="accent">.</span></h1>
+  <p>Gere uma nova prova com IA e guarde seus simulados para fazer quando quiser.</p></div></div>
+@if (error()) { <p class="alert error" role="alert">{{error()}}</p> }
+@if (success()) { <p class="alert success" role="status">{{success()}}</p> }
+@if (loading()) { <p role="status">Carregando…</p> }
+@if (session(); as s) {
+  <a routerLink="/simulados" class="text-link">← Meus simulados</a>
+  @if (!s.startedAt) {
+    <section class="card"><h2>Seu simulado está pronto</h2><p>{{s.plan.totalQuestions}} questões · {{s.plan.durationMinutes ? s.plan.durationMinutes + ' minutos' : 'Sem cronômetro'}}</p>
+      @for (section of s.plan.sections; track $index) { <p>{{section.name}} · {{section.count}} questões · peso {{section.weight}}</p> }
+      <p>As respostas são definitivas após clicar na alternativa. Gabarito, nota e explicações aparecem ao finalizar. O tempo começa ao clicar em Iniciar e continua se você sair da página.</p>
+      <button class="button primary" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'start'" (click)="start()">{{busyAction() === 'start' ? 'Iniciando prova…' : 'Iniciar simulado →'}}</button></section>
+  } @else {
+    @if (s.result; as result) {
+      <section class="card" aria-label="Resultado do simulado"><span class="eyebrow">SIMULADO FINALIZADO</span>
+        <h2>Sua nota: {{result.score | number:'1.0-2'}} / 100</h2>
+        <p>{{result.correct}} acertos de {{s.plan.totalQuestions}} questões · {{result.unanswered}} em branco · {{result.earned}} de {{result.maximum}} pontos</p>
+        <p>{{result.feedback}}</p>
+        <button class="button secondary" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'retake:' + s.id" (click)="retake(s.id)">{{busyAction() === 'retake:' + s.id ? 'Preparando tentativa…' : 'Refazer este simulado'}}</button>
+        <p class="muted retake-note">Mesmas questões, respostas zeradas e novo cronômetro. O resultado desta tentativa fica guardado.</p>
+        <div class="score-table"><table><caption>Desempenho por disciplina</caption><thead><tr><th>Disciplina</th><th>Acertos</th><th>Pontos</th><th>Próximo passo</th></tr></thead><tbody>
+          @for (section of result.sections; track $index) { <tr><th scope="row">{{section.name}}</th><td>{{section.correct}} / {{section.total}}</td><td>{{section.earned}} / {{section.maximum}}</td><td>{{section.feedback}}</td></tr> }
+        </tbody></table></div>
+      </section>
+    } @else {
+      <section class="card simulation-toolbar"><strong>{{answered()}} / {{s.plan.totalQuestions}} respostas salvas</strong>
+        @if (remaining(); as seconds) { <span>Tempo restante: {{time(seconds)}}</span> } @else if (remaining() === 0) { <span>Tempo encerrado. Finalizando…</span> }
+        <button class="button secondary" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'finish'" (click)="finish()">{{busyAction() === 'finish' ? 'Calculando resultado…' : 'Finalizar' + (answered() < s.plan.totalQuestions ? ' com ' + (s.plan.totalQuestions - answered()) + ' em branco' : ' e ver resultado')}}</button>
+      </section>
+    }
+    @if (s.finishedAt) { <div class="answer-legend" aria-label="Legenda do gabarito"><span class="legend-correct">Azul: acerto</span><span class="legend-incorrect">Vermelho: erro</span><span>Cinza: em branco</span></div> }
+    <nav class="question-navigation" aria-label="Questões do simulado">
+      @for (item of s.items; track item.id; let i = $index) {
+        <button class="button ghost" [class.selected]="index() === i" [class.answer-correct]="!!s.finishedAt && item.isCorrect === true" [class.answer-incorrect]="!!s.finishedAt && !!item.selectedAlternativeId && item.isCorrect === false" [class.answer-blank]="!!s.finishedAt && !item.selectedAlternativeId" [attr.aria-label]="'Questão ' + (i + 1) + (s.finishedAt ? item.isCorrect ? ', acerto' : item.selectedAlternativeId ? ', erro' : ', em branco' : item.selectedAlternativeId ? ', respondida' : ', não respondida')" [attr.aria-current]="index() === i ? 'step' : null" [disabled]="busy()" (click)="index.set(i)">{{i + 1}}{{!s.finishedAt && item.selectedAlternativeId ? ' ✓' : ''}}</button>
+      }
+    </nav>
+    @if (active(); as q) {
+      <section class="card"><div class="question-meta"><app-origin-badge [origin]="q.origin" /><span>Questão {{index() + 1}} de {{s.plan.totalQuestions}}</span></div>
+        <h2 class="question-statement">{{q.statement}}</h2>
+        @for (option of q.alternatives; track option.id; let i = $index) {
+          <button class="simulation-option" [class.chosen]="q.selectedAlternativeId === option.id" [class.correct]="!!s.finishedAt && q.correctAlternativeId === option.id" [class.incorrect]="!!s.finishedAt && q.isCorrect === false && q.selectedAlternativeId === option.id" [attr.aria-busy]="busyAction() === 'answer:' + option.id" [disabled]="busy() || !!q.selectedAlternativeId || !!s.finishedAt || remaining() === 0" (click)="answer(option.id)">
+            <strong>{{'ABCDEF'[i]}}.</strong> {{option.text}}
+            @if (q.selectedAlternativeId === option.id) { <span> — Sua resposta</span> }
+            @if (q.correctAlternativeId === option.id) { <span> — Gabarito</span> }
+            @if (busyAction() === 'answer:' + option.id) { <span> — Salvando resposta…</span> }
+          </button>
+        }
+        @if (s.finishedAt) {
+        <section class="answer-review" aria-label="Correção e explicação"><div class="review-heading" [class.review-correct]="q.isCorrect === true" [class.review-incorrect]="q.isCorrect === false && !!q.selectedAlternativeId"><h3>{{q.isCorrect ? 'Você acertou.' : q.selectedAlternativeId ? 'Você errou.' : 'Questão em branco.'}}</h3><span>Questão {{index() + 1}}</span></div>
+          <div class="answer-comparison"><div><span>Sua resposta</span><strong>{{q.selectedAlternativeId ? 'Alternativa ' + optionLetter(q.selectedAlternativeId) : 'Em branco'}}</strong></div><div><span>Gabarito</span><strong>Alternativa {{optionLetter(q.correctAlternativeId)}}</strong></div></div>
+          <div class="review-explanation"><span class="eyebrow">ENTENDA O RACIOCÍNIO</span><h3>Explicação gerada por IA</h3><app-explanation-content [text]="q.explanation" /></div>
+        </section>
+        }
+        @else if (q.selectedAlternativeId) { <p role="status">Resposta salva. O gabarito será exibido ao finalizar.</p> }
+        <div class="simulation-toolbar"><button class="button ghost" [disabled]="index() === 0 || busy()" (click)="index.set(index() - 1)">← Anterior</button>
+          <button class="button secondary" [disabled]="index() + 1 >= s.items.length || busy()" (click)="index.set(index() + 1)">Próxima →</button></div>
+      </section>
+    }
+  }
+} @else {
+  <app-contest-picker (changed)="changeContest()" />
+  @if (!contests.id()) { <p class="alert">Selecione um concurso com edital para criar um simulado.</p> } @else {
+    <section class="card"><div class="section-heading"><div><h2>Gerar uma nova prova</h2>
+      @if (confirmed && !configuring()) { <p>{{plan.totalQuestions}} questões · {{plan.sections.length}} disciplinas · {{plan.durationMinutes ? plan.durationMinutes + ' minutos' : 'Sem cronômetro'}}</p> }
+      <p>A cada clique, a IA cria uma prova completa com novas perguntas e respostas. Suas provas anteriores ficam guardadas.</p></div>
+      <button class="button primary" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'generate:auto'" (click)="generate(false)">{{busyAction() === 'generate:auto' ? 'Solicitando nova prova…' : 'Gerar novo simulado com IA ✧'}}</button>
+      </div>
+      <p class="muted">A distribuição é obtida do edital na primeira geração e reutilizada nas próximas provas. Perguntas e respostas são geradas novamente.</p>
+      <button class="text-button" (click)="configuring.set(!configuring())">{{configuring() ? 'Fechar configuração' : 'Conferir ou ajustar a configuração da prova'}}</button>
+    </section>
+    <section class="card"><div class="section-heading"><h2>Meus simulados · {{simulations().length}}</h2><button class="text-button" [disabled]="updating()" [attr.aria-busy]="updating()" (click)="refresh(true)">{{updating() ? 'Atualizando…' : 'Atualizar ↻'}}</button></div>
+      <div class="tab-buttons" aria-label="Filtrar simulados">
+        <button [class.selected]="statusFilter() === 'all'" (click)="statusFilter.set('all')">Todos</button>
+        <button [class.selected]="statusFilter() === 'Pending'" (click)="statusFilter.set('Pending')">Pendentes para fazer ({{pendingCount()}})</button>
+        <button [class.selected]="statusFilter() === 'Finished'" (click)="statusFilter.set('Finished')">Finalizados ({{simulations().length - pendingCount()}})</button>
+      </div>
+      @for (s of visibleSimulations(); track s.id) { <article class="simulation-list"><div><strong>Prova de {{s.total}} questões</strong>
+        <p>{{s.createdAt | date:'dd/MM/yyyy HH:mm:ss'}}</p><span class="badge" [class.completed]="s.status === 'Finished'">{{s.status === 'Finished' ? 'Finalizado' : 'Pendente para fazer'}}</span>
+        @if (s.startedAt && !s.finishedAt) { <small> · Iniciado — continue de onde parou</small> }</div>
+        <div class="simulation-list-actions"><a class="button secondary" [routerLink]="['/simulados', s.id]">{{s.finishedAt ? 'Ver resultado' : s.startedAt ? 'Continuar prova' : 'Fazer simulado'}}</a>
+        @if (s.finishedAt) { <button class="button ghost" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'retake:' + s.id" (click)="retake(s.id)">{{busyAction() === 'retake:' + s.id ? 'Preparando tentativa…' : 'Refazer simulado'}}</button> }</div></article> }
+      @empty { <p>{{simulations().length ? 'Nenhum simulado neste filtro.' : 'Nenhuma prova completa ainda. Gere um novo simulado e acompanhe o andamento abaixo.'}}</p> }
+    </section>
+    @for (job of jobs(); track job.id) { @if (job.kind === 'PrepareSimulation' && job.result?.plan; as extracted) {
+      <p class="alert">O edital precisa de ajustes no plano para gerar a prova. <button class="text-button" (click)="usePlan(extracted)">Conferir e completar os dados</button></p>
+    } }
+    @if (configuring()) {
+    <section class="card"><h2>1. Preparar o plano da prova</h2><p>Extraia as regras do edital com IA ou preencha manualmente. Confira quantidade, pesos e duração antes de gerar.</p>
+      <button class="button secondary" [disabled]="busy()" [attr.aria-busy]="busyAction() === 'analyze'" (click)="analyze()">{{busyAction() === 'analyze' ? 'Solicitando extração…' : 'Extrair plano do edital com IA ✧'}}</button>
+      @for (job of jobs(); track job.id) { @if (job.result?.plan; as extracted) { <p><button class="text-button" (click)="usePlan(extracted)">Conferir este plano · {{job.createdAt | date:'dd/MM HH:mm'}}</button></p> } }
+    </section>
+    <form class="card" #form="ngForm" (ngSubmit)="generate()"><h2>2. Conferir e gerar</h2>
+      <div class="form-grid"><label>Total de questões<input type="number" name="total" [(ngModel)]="plan.totalQuestions" required min="1" max="300" /></label>
+      <label>Duração em minutos (0 = sem cronômetro)<input type="number" name="duration" [(ngModel)]="plan.durationMinutes" required min="0" max="1440" /></label></div>
+      @if (plan.notes) { <p class="alert">{{plan.notes}}</p> }
+      @for (section of plan.sections; track $index; let i = $index) {
+        <fieldset class="simulation-section"><legend>Disciplina {{i + 1}}</legend><div class="form-grid">
+          <label>Nome<input [name]="'name' + i" [(ngModel)]="section.name" required maxlength="120" /></label>
+          <label>Questões<input type="number" [name]="'count' + i" [(ngModel)]="section.count" required min="1" max="300" /></label>
+          <label>Peso por questão<input type="number" [name]="'weight' + i" [(ngModel)]="section.weight" required min="0.01" max="1000" step="0.01" /></label>
+          <label>Temas desta disciplina (seleção múltipla)<select multiple [name]="'topics' + i" [(ngModel)]="section.topicIds" required size="5">@for (topic of topics(); track topic.id) { <option [value]="topic.id">{{topic.name}}</option> }</select></label>
+        </div>
+        @if (section.evidence) { <p class="muted">Página {{section.page || 'não confirmada'}}: {{section.evidence}}</p> }
+        <button type="button" class="text-button" (click)="plan.sections.splice(i, 1); confirmed = false">Remover disciplina</button></fieldset>
+      }
+      <button class="button ghost" type="button" [disabled]="plan.sections.length >= 40" (click)="addSection()">Adicionar disciplina ＋</button>
+      <p>Soma da distribuição: {{total()}} / {{plan.totalQuestions}} questões. A geração ocorre em partes de até 5 questões, processadas em paralelo.</p>
+      <p class="muted">Nota de 0 a 100 pela soma dos pesos dos acertos; erros e questões em branco valem zero. Critérios especiais do edital e etapas discursivas não são calculados nesta modalidade.</p>
+      <label class="checkbox-label"><input type="checkbox" name="confirmed" [(ngModel)]="confirmed" required /><span>Conferi o plano e os temas no edital e aceito esta forma de pontuação.</span></label>
+      <button class="button primary" [attr.aria-busy]="busyAction() === 'generate:custom'" [disabled]="busy() || form.invalid || !confirmed || total() !== plan.totalQuestions || !plan.sections.length">{{busyAction() === 'generate:custom' ? 'Solicitando nova prova…' : 'Gerar nova prova completa com IA →'}}</button>
+    </form>
+    }
+    <app-jobs mode="simulations" />
+  }
+}

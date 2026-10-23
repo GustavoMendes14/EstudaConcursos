@@ -1,0 +1,17 @@
+using EstudaConcursos.Domain;
+namespace EstudaConcursos.Application;
+
+public sealed record StartSessionInput(Guid[] TopicIds, QuestionOrigin? Origin, int Count = 10, Guid? ContestId = null);
+public sealed record AnswerInput(Guid AlternativeId);
+public sealed record StudyItemResponse(Guid Id, Guid QuestionId, int Position, int Version,
+    string Statement, QuestionOrigin Origin, string Board, string Exam, string Role, int? Year,
+    string? SourceUrl, string? SourceReference, IReadOnlyList<OptionSnapshot> Alternatives,
+    IReadOnlyList<Guid> TopicIds, Guid? SelectedAlternativeId, bool? IsCorrect, DateTimeOffset? AnsweredAt,
+    string? Explanation, Guid? CorrectAlternativeId, Guid? ContestId = null, string? AnswerSourceUrl = null,
+    string? PreparedExplanation = null);
+public sealed record StudySessionResponse(Guid Id, DateTimeOffset CreatedAt, IReadOnlyList<StudyItemResponse> Items, Guid? ContestId = null);
+public sealed record SessionSummary(Guid Id, DateTimeOffset CreatedAt, int Total, int Answered, int Correct);
+public sealed record StudyTotals(int Topics, int Questions, int Answered, int Correct, IReadOnlyList<SessionSummary> RecentSessions);
+public sealed record DashboardResponse(int Topics, int Questions, int Answered, int Correct, double Accuracy,
+    IReadOnlyList<SessionSummary> RecentSessions);
+public sealed record ExplanationResponse(string Explanation);

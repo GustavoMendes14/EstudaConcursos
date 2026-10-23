@@ -1,0 +1,153 @@
+@if (error()) {
+<p class="alert error" role="alert">{{error()}}</p>
+} @if (notice()) { <p class="alert success" role="status">{{notice()}}</p> }
+@if (visible().length) {
+<section class="card jobs-panel">
+  <div class="section-heading">
+    <div><h2>Atividade e resultados</h2><p class="section-description">Acompanhe suas solicitações. Atualização automática a cada 5 segundos.</p></div>
+    <button class="text-button" [attr.aria-busy]="updating()" [disabled]="updating()" (click)="load(true)">{{updating() ? 'Atualizando…' : 'Atualizar ↻'}}</button>
+  </div>
+  <div aria-live="polite">
+    @for (job of visible(); track job.id) {
+    <article class="job-row" [attr.data-status]="job.status">
+      <div class="job-heading">
+        <div><strong>{{job.label || kinds[job.kind]}}</strong><small class="muted job-kind">{{job.label ? kinds[job.kind] : ''}}</small></div>
+        <span
+          class="badge status-badge" [attr.data-status]="job.status"
+          [class.failed]="job.status === 'Failed'"
+          [class.completed]="job.status === 'Completed'"
+        >
+          {{labels[job.status]}}
+        </span>
+      </div>
+      <small class="muted">{{job.createdAt | date:'dd/MM/yyyy · HH:mm'}}</small>
+      @if (canPause(job) || canResume(job) || canCancel(job)) {
+      <div class="job-retry-actions">
+        @if (canPause(job)) {
+        <button class="button secondary" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === job.id && controlAction() === 'pause'" (click)="control(job, 'pause')">{{busyId() === job.id && controlAction() === 'pause' ? 'Pausando…' : 'Pausar busca'}}</button>
+        }
+        @if (canResume(job)) {
+        <button class="button secondary" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === job.id && controlAction() === 'resume'" (click)="control(job, 'resume')">{{busyId() === job.id && controlAction() === 'resume' ? 'Retomando…' : 'Retomar busca'}}</button>
+        }
+        @if (canCancel(job)) {
+        <button class="button ghost" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === job.id && controlAction() === 'cancel'" (click)="control(job, 'cancel')">{{busyId() === job.id && controlAction() === 'cancel' ? 'Cancelando…' : 'Cancelar busca'}}</button>
+        }
+      </div>
+
+      }
+      @if (job.status === 'Paused') { <p class="muted">O progresso salvo está preservado. Use Retomar busca para continuar.</p> }
+      @if (job.status === 'Cancelled') { <p class="muted">Esta busca foi encerrada. Questões e fontes já salvas continuam disponíveis.</p> }
+      @if (canRetry(job)) {
+        <div class="job-retry-actions">
+          <button class="button secondary" [attr.aria-busy]="busyId() === job.id" [disabled]="!!busyId()" (click)="retry(job)">
+            {{busyId() === job.id ? 'Agendando nova tentativa…' : isBatch(job) ? 'Tentar novamente tarefas com falha' : 'Tentar novamente'}}
+          </button>
+        </div>
+      }
+      @if (job.result?.total; as total) {
+        <div class="job-progress-heading"><strong>{{job.result?.processed ?? 0}} / {{total}} {{job.kind === 'ResearchContest' || job.kind === 'GenerateTopicGuides' ? 'temas processados' : 'tarefas processadas'}}</strong><span class="muted">{{job.result?.failed ?? 0}} com falha</span></div>
+        @if (job.result?.queued !== undefined && job.result?.running !== undefined) {
+        <p class="queue-counts">{{job.result?.queued}} na fila · {{job.result?.running}} em execução</p>
+        @if (job.result?.paused !== undefined || job.result?.cancelled !== undefined) {
+        @if ((job.result?.paused ?? 0) + (job.result?.cancelled ?? 0) > 0) { <p class="muted">{{job.result?.paused ?? 0}} pausadas · {{job.result?.cancelled ?? 0}} canceladas</p> }
+        }
+        @if ((job.result?.queued ?? 0) > 0 && job.result?.running === 0) {
+        <p class="muted">Aguardando um processador disponível. Os lotes compartilham a fila; a busca pode levar alguns minutos por tema.</p>
+        }
+        }
+        <progress [max]="total" [value]="job.result?.processed ?? 0" aria-label="Progresso das tarefas"></progress>
+        <button class="text-button" [attr.aria-busy]="loadingChildren().includes(job.id)" [disabled]="loadingChildren().includes(job.id)" (click)="loadChildren(job.id, true)">{{loadingChildren().includes(job.id) ? 'Carregando andamento…' : 'Ver andamento e falhas por tarefa'}}</button>
+      }
+      @if (children()[job.id]; as items) {
+        <details open class="job-children"><summary>Processamentos por tarefa · {{items.length}}</summary>
+          <div class="tab-buttons child-filters" aria-label="Filtrar tarefas">
+            <button [class.selected]="childFilter() === 'all'" (click)="childFilter.set('all')">Todas</button>
+            <button [class.selected]="childFilter() === 'attention'" (click)="childFilter.set('attention')">Falhas e parciais</button>
+            <button [class.selected]="childFilter() === 'active'" (click)="childFilter.set('active')">Em andamento e pausadas</button>
+          </div>
+          @for (child of filteredChildren(items).slice(0, childLimit()); track child.id) {
+            <article class="notice-topic job-child"><div class="job-heading"><strong>{{child.label}}</strong><span class="badge status-badge" [attr.data-status]="child.status">{{labels[child.status]}}</span></div>
+              @if (child.error) { <p role="alert">{{child.error}}</p> }
+              @if (child.result?.message) { <p>{{child.result?.message}}</p> }
+              @if (child.kind === 'SearchSources' && child.result?.imported !== undefined) {
+                <p class="child-search-result"><strong>{{child.result?.imported}} questões salvas</strong> · {{child.result?.missing ?? 0}} faltam para a meta</p>
+              }
+              @if (child.result?.sources?.length) {
+                <details class="job-sources"><summary>Fontes localizadas · {{child.result?.sources?.length}}</summary><p class="muted">Fontes localizadas ainda precisam da verificação do enunciado e do gabarito para virar questões.</p>
+                @for (source of child.result?.sources; track source.url) { <a class="source-link" [href]="source.url" target="_blank" rel="noopener noreferrer"><strong>{{source.title}} ↗</strong><span>{{source.description}}</span></a> }
+                </details>
+              }
+              @if (child.result?.errorDetails; as d) { <details class="job-error-details"><summary>Detalhes técnicos</summary><small>{{d.provider}} · {{d.model}} · {{d.code}} · HTTP {{d.httpStatus}}</small></details> }
+              @if (canPause(child) || canResume(child, job) || canCancel(child)) {
+              <div class="job-retry-actions">
+                @if (canPause(child)) {
+                <button class="button secondary" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === child.id && controlAction() === 'pause'" (click)="control(child, 'pause')">{{busyId() === child.id && controlAction() === 'pause' ? 'Pausando…' : 'Pausar busca'}}</button>
+                }
+                @if (canResume(child, job)) {
+                <button class="button secondary" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === child.id && controlAction() === 'resume'" (click)="control(child, 'resume')">{{busyId() === child.id && controlAction() === 'resume' ? 'Retomando…' : 'Retomar busca'}}</button>
+                }
+                @if (canCancel(child)) {
+                <button class="button ghost" [disabled]="!!busyId()" [attr.aria-busy]="busyId() === child.id && controlAction() === 'cancel'" (click)="control(child, 'cancel')">{{busyId() === child.id && controlAction() === 'cancel' ? 'Cancelando…' : 'Cancelar busca'}}</button>
+                }
+              </div>
+              }
+              @if (child.status === 'Failed' && job.status !== 'Paused' && job.status !== 'Cancelled') {
+                <button class="button secondary" [attr.aria-busy]="busyId() === child.id" [disabled]="!!busyId()" (click)="retry(child)">{{busyId() === child.id ? 'Agendando nova tentativa…' : 'Tentar novamente'}}</button>
+              }
+            </article>
+          }
+          @if (filteredChildren(items).length > childLimit()) { <button class="text-button" (click)="childLimit.set(childLimit() + 10)">Mostrar mais 10 tarefas · {{filteredChildren(items).length - childLimit()}} restantes</button> }
+        </details>
+      }
+      @if (job.kind === 'SearchSources' && job.result?.imported !== undefined) {
+      <div class="search-metrics" aria-label="Resultado da busca">
+        <div><strong>{{job.result?.imported}}</strong><span>questões salvas</span></div>
+        <div><strong>{{job.result?.missing ?? 0}}</strong><span>faltam para a meta</span></div>
+        <div><strong>{{job.result?.sources?.length ?? 0}}</strong><span>fontes localizadas</span></div>
+      </div>
+      }
+      @if (job.result?.nextStep) { <p class="alert">{{job.result?.nextStep}}</p> }
+      @if (job.error) {
+      <p class="job-message">{{job.error}}</p>
+      <details class="job-error-details">
+        <summary>Ver detalhes da falha</summary>
+        <dl>
+          <dt>Processamento</dt><dd>{{job.id}}</dd>
+          <dt>Execuções realizadas</dt><dd>{{job.attempts}}</dd>
+          @if (job.result?.errorDetails; as diagnostic) {
+          <dt>Serviço</dt><dd>{{diagnostic.provider}}</dd>
+          <dt>Modelo</dt><dd>{{diagnostic.model}}</dd>
+          @if (diagnostic.httpStatus) { <dt>Status HTTP do serviço</dt><dd>{{diagnostic.httpStatus}}</dd> }
+          @if (diagnostic.code) { <dt>Código</dt><dd>{{diagnostic.code}}</dd> }
+          @if (diagnostic.type) { <dt>Tipo</dt><dd>{{diagnostic.type}}</dd> }
+          @if (diagnostic.parameter) { <dt>Campo rejeitado</dt><dd>{{diagnostic.parameter}}</dd> }
+          @if (diagnostic.requestId) { <dt>ID da solicitação no serviço</dt><dd>{{diagnostic.requestId}}</dd> }
+          @if (diagnostic.message) { <dt>Mensagem do serviço</dt><dd>{{diagnostic.message}}</dd> }
+          }
+        </dl>
+        @if (job.result?.errorDetails?.code === 'subscription_sharing_usage_limit_exceeded' || job.result?.errorDetails?.provider === 'ChatGPT') {
+        <a class="text-link" href="https://chatgpt.com/#settings/Usage" target="_blank" rel="noopener noreferrer">Gerenciar uso no ChatGPT ↗</a>
+        }
+        @if (job.result?.errorDetails?.provider !== 'ChatGPT' && (job.result?.errorDetails?.type === 'insufficient_quota' || job.result?.errorDetails?.code === 'credit_balance_exhausted' || job.result?.errorDetails?.code === 'insufficient_quota')) {
+        <a class="text-link" href="https://platform.openai.com/settings/organization/billing/" target="_blank" rel="noopener noreferrer">Conferir créditos e faturamento da OpenAI ↗</a>
+        }
+        @if (job.error === 'O provedor de IA não conseguiu concluir a solicitação. Confira a configuração e tente novamente.') {
+        <p class="muted">Esta tentativa não registrou o motivo retornado pelo serviço. Os detalhes estarão disponíveis em uma nova tentativa.</p>
+        }
+      </details>
+      } @if (job.result?.message) {
+      <p class="job-message">{{job.result?.message}}</p>
+      } @if (job.result?.sources; as sources) { @if (sources.length) {
+      <details class="job-sources"><summary>Fontes localizadas · {{sources.length}}</summary>
+      <p class="muted">Uma fonte localizada só vira questão no banco após a verificação do enunciado e do gabarito oficial.</p>
+      @for (source of sources; track source.url) {
+      <a class="source-link" [href]="source.url" target="_blank" rel="noopener noreferrer">
+        <strong>{{source.title}} ↗</strong>
+        <span>{{source.description}}</span>
+      </a>
+      } </details> } }
+    </article>
+    }
+  </div>
+</section>
+}

@@ -1,0 +1,246 @@
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">FOCO NO SEU PRÓXIMO PASSO</span>
+    <h1>
+      Hora de estudar
+      <span class="accent">.</span>
+    </h1>
+    <p>Pratique, descubra e transforme dúvidas em aprendizado.</p>
+  </div>
+  @if (session()) {
+  <button class="button secondary" (click)="restart()" [disabled]="busy()">Nova sessão ＋</button>
+  }
+</div>
+@if (error()) {
+<p class="alert error" role="alert">{{error()}}</p>
+} @if (loading()) {
+<p class="loading" role="status">Preparando as questões…</p>
+} @else if (session(); as s) {
+<div class="study-summary">
+  <span>
+    <b>{{index() + 1}}</b>
+    de {{s.items.length}} questões
+  </span>
+  <div
+    class="progress-track"
+    role="progressbar"
+    [attr.aria-valuenow]="answered()"
+    aria-valuemin="0"
+    [attr.aria-valuemax]="s.items.length"
+    aria-label="Questões respondidas"
+  >
+    <span [style.width.%]="answered() / s.items.length * 100"></span>
+  </div>
+  <span>{{correct()}} acertos · {{answered()}} respondidas</span>
+</div>
+@if (answered() === s.items.length) {
+<div class="alert success" role="status">
+  Sessão concluída! Você acertou {{correct()}} de {{s.items.length}} questões. Revise suas respostas
+  ou comece uma nova sessão.
+</div>
+} @if (active(); as q) {
+<article class="card quiz-card">
+  <div class="question-meta">
+    <app-origin-badge [origin]="q.origin" />
+    <span>{{q.board}}{{q.year ? ' · ' + q.year : ''}}</span>
+    <span class="question-number">QUESTÃO {{index() + 1 < 10 ? '0' : ''}}{{index() + 1}}</span>
+  </div>
+  @if (q.exam) {
+  <p class="exam-caption">{{q.exam}}{{q.role ? ' · ' + q.role : ''}}</p>
+  }
+  <h2 class="question-statement">{{q.statement}}</h2>
+  <div class="answer-options" [attr.aria-busy]="busy()">
+    @for (option of q.alternatives; track option.id) {
+    <button
+      type="button"
+      class="answer-option"
+      [attr.aria-busy]="busyAction() === 'answer:' + option.id"
+      [class.is-correct]="q.correctAlternativeId === option.id"
+      [class.is-wrong]="q.selectedAlternativeId === option.id && q.isCorrect === false"
+      [class.is-selected]="q.selectedAlternativeId === option.id"
+      [disabled]="busy() || !!q.selectedAlternativeId"
+      (click)="answer(option.id)"
+      [attr.aria-label]="'Alternativa ' + 'ABCDEF'[option.position] + ': ' + option.text"
+    >
+      <span class="option-letter">{{'ABCDEF'[option.position]}}</span>
+      <span class="option-text">{{option.text}}</span>
+      @if (q.correctAlternativeId === option.id) {
+      <span class="option-mark">
+        ✓
+        <span class="sr-only">Correta</span>
+      </span>
+      } @else if (q.selectedAlternativeId === option.id) {
+      <span class="option-mark">
+        ×
+        <span class="sr-only">Incorreta</span>
+      </span>
+      }
+    </button>
+    }
+  </div>
+  @if (busyAction().startsWith('answer:')) {
+  <p class="muted" role="status">Salvando sua resposta…</p>
+  } @if (q.selectedAlternativeId) {
+  <div class="answer-feedback" [class.incorrect]="!q.isCorrect" aria-live="polite">
+    <strong>{{q.isCorrect ? '✓ Você acertou!' : '× Você errou. Vamos aprender com isso.'}}</strong>
+    <p>
+      {{q.isCorrect ? 'Mais um passo na direção certa.' : 'A alternativa correta está destacada
+      acima.'}}
+    </p>
+  </div>
+  @if (q.preparedExplanation) {
+  <section class="explanation" aria-label="Explicação da questão">
+    <span class="eyebrow">✧ EXPLICAÇÃO DA QUESTÃO · GERADA POR IA</span>
+    <p>{{q.preparedExplanation}}</p>
+  </section>
+  }
+  <div class="quiz-actions">
+    <button
+      class="button secondary"
+      (click)="explain()"
+      [attr.aria-busy]="explaining()"
+      [disabled]="explaining() || !ai()"
+    >
+      {{explaining() ? 'Preparando explicação…' : '✧ Explicar com IA'}}
+    </button>
+    <button class="text-button" (click)="reportOpen.set(!reportOpen())">Reportar problema</button>
+  </div>
+  @if (!ai()) {
+  <small class="muted">
+    Uma nova explicação com IA está indisponível no momento. Você pode continuar sua sessão.
+  </small>
+  } @if (explanationError()) {
+  <p class="alert error" role="alert">{{explanationError()}}</p>
+  } @if (q.explanation) {
+  <section class="explanation">
+    <span class="eyebrow">{{q.preparedExplanation ? '✧ OUTRA EXPLICAÇÃO COM IA' : '✧ EXPLICAÇÃO GERADA POR IA'}}</span>
+    <p>{{q.explanation}}</p>
+    <small>Confira informações que dependam de legislação ou atualizações.</small>
+  </section>
+  } } @if (reportOpen()) {
+  <form #reportForm="ngForm" class="report-form" (ngSubmit)="report()">
+    <label>
+      O que precisa ser revisado?
+      <textarea
+        name="reason"
+        [(ngModel)]="reportReason"
+        required
+        minlength="5"
+        maxlength="2000"
+        rows="3"
+      ></textarea>
+    </label>
+    <button class="button secondary" [attr.aria-busy]="busyAction() === 'report'" [disabled]="reportForm.invalid || busy()">
+      {{busyAction() === 'report' ? 'Enviando relato…' : 'Enviar relato'}}
+    </button>
+  </form>
+  } @if (reportMessage()) {
+  <p class="alert success" role="status">{{reportMessage()}}</p>
+  } @if (q.sourceUrl) {
+  <a class="text-link source-note" [href]="q.sourceUrl" target="_blank" rel="noopener noreferrer">
+    Consultar fonte original ↗ {{q.sourceReference}}
+  </a>
+  }
+</article>
+<div class="quiz-navigation">
+  <button class="button ghost" (click)="navigate(index() - 1)" [disabled]="index() === 0 || busy()">
+    ← Anterior
+  </button>
+  <div class="question-dots" aria-label="Navegar pelas questões">
+    @for (item of s.items; track item.id; let i = $index) {
+    <button
+      [class.current]="i === index()"
+      [class.answered]="!!item.selectedAlternativeId"
+      [disabled]="busy()"
+      (click)="navigate(i)"
+      [attr.aria-label]="'Ir para a questão ' + (i + 1)"
+      [attr.aria-current]="i === index() ? 'step' : null"
+    >
+      {{i + 1}}
+    </button>
+    }
+  </div>
+  @if (index() < s.items.length - 1) {
+  <button
+    class="button primary"
+    (click)="navigate(index() + 1)"
+    [disabled]="!q.selectedAlternativeId || busy()"
+  >
+    Próxima questão →
+  </button>
+  } @else {
+  <a routerLink="/historico" class="button primary">Ver desempenho ↗</a>
+  }
+</div>
+} } @else {
+<div class="study-setup">
+  <app-contest-picker (changed)="changeContest()" />
+  <form #form="ngForm" (ngSubmit)="start()" class="card form-card">
+    <span class="eyebrow">MONTE SUA SESSÃO</span>
+    <h2>O que vamos praticar hoje?</h2>
+    <p class="muted">Selecione os temas ou deixe todos para uma sessão variada.</p>
+    <div class="topic-choices">
+      <label class="topic-choice all-topics">
+        <input type="checkbox" [checked]="!selectedTopics.length" (change)="selectedTopics = []" />
+        <span>Todos os temas</span>
+        <small>Aleatório</small>
+      </label>
+      @for (topic of topics(); track topic.id) {
+      <label class="topic-choice">
+        <input
+          type="checkbox"
+          [checked]="selectedTopics.includes(topic.id)"
+          (change)="selectTopic(topic.id)"
+        />
+        <span>{{topic.name}}</span>
+        <small>{{topic.questionCount}}</small>
+      </label>
+      } @empty {
+      <p class="muted">
+        Você ainda não tem temas.
+        <a routerLink="/temas" class="text-link">Crie seu primeiro assunto ↗</a>
+      </p>
+      }
+    </div>
+    <div class="form-grid">
+      <label>
+        Origem das questões
+        <select name="origin" [(ngModel)]="origin">
+          <option value="all">Concursos anteriores e IA</option>
+          <option value="PreviousExam">Somente concursos anteriores</option>
+          <option value="AiGenerated">Somente geradas por IA</option>
+        </select>
+      </label>
+      <label>
+        Quantidade
+        <select name="count" [(ngModel)]="count">
+          @for (n of [5,10,15,20,30,50]; track n) {
+          <option [ngValue]="n">{{n}} questões</option>
+          }
+        </select>
+      </label>
+    </div>
+    <button class="button primary full" [attr.aria-busy]="busyAction() === 'start'" [disabled]="busy() || !topics().length">
+      {{busy() ? 'Preparando sessão…' : 'Começar minha sessão →'}}
+    </button>
+    <small class="muted">
+      Se houver menos questões disponíveis, sua sessão usará a quantidade encontrada.
+    </small>
+  </form>
+  <aside class="study-note">
+    <span class="eyebrow">ESTUDE COM INTENÇÃO</span>
+    <h2>
+      Errar também
+      <br />
+      faz parte de
+      <br />
+      <em>aprender.</em>
+    </h2>
+    <p>
+      A cada resposta, você recebe o resultado na hora. Use as explicações para entender o
+      raciocínio e seguir em frente.
+    </p>
+    <span class="note-asterisk" aria-hidden="true">✳</span>
+  </aside>
+</div>
+}

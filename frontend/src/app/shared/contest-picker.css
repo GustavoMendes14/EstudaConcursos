@@ -1,0 +1,24 @@
+:host {
+  display: block;
+  min-width: 0;
+  margin-bottom: 24px;
+}
+
+.contest-picker {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  color: #52654e;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+small {
+  line-height: 1.6;
+  font-weight: 400;
+}

@@ -1,0 +1,48 @@
+<div class="page-heading"><div><span class="eyebrow">ENTENDER ANTES DE PRATICAR</span><h1>Biblioteca de temas<span class="accent">.</span></h1><p>Explicações, exemplos e leituras para aprofundar cada assunto do seu edital.</p></div><span class="count-chip">{{guides().length}} de {{topics().length}} temas com material</span></div>
+<app-contest-picker (changed)="changeContest()" />
+@if (error()) { <p class="alert error" role="alert">{{error()}}</p> }
+@if (notice()) { <p class="alert success" role="status">{{notice()}}</p> }
+@if (loading()) { <p role="status">Carregando biblioteca…</p> }
+@else if (!topics().length) { <section class="card empty-state"><h2>Sua biblioteca começa pelos temas</h2><p>Cadastre temas ou analise um edital em Meus concursos. Depois, escolha um assunto para preparar seu material.</p></section> }
+@else {
+<section class="card guide-batch"><div><span class="eyebrow">PREPARE SUA BIBLIOTECA</span><h2>Todos os temas de uma vez</h2>
+  <p>{{topics().length}} temas do concurso, cada um com seu material e acompanhamento. Os materiais existentes serão atualizados; versões prontas continuam disponíveis durante a geração.</p>
+  @if (!contests.id()) { <p class="muted">Selecione um concurso para preparar todos os temas. No acervo anterior, a preparação individual continua disponível.</p> }
+  @if (batchPending()) { <p class="muted" role="status">Já existe um lote em andamento. Acompanhe o progresso abaixo.</p> }
+</div><button class="button primary" [disabled]="busy() || batchPending() || !ai() || !contests.id()" [attr.aria-busy]="busyAction() === 'all'" (click)="generate(true)">{{busyAction() === 'all' ? 'Solicitando todos os temas…' : batchPending() ? 'Lote em andamento' : 'Preparar todos os temas com IA'}}</button></section>
+<div class="guide-layout">
+  <aside class="card guide-index" aria-label="Temas da biblioteca"><h2>O que vamos estudar?</h2>
+    <label class="search-label"><span class="muted">Buscar tema</span><input type="search" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="Digite o nome do assunto" /></label>
+    <nav aria-label="Selecionar tema">@for (t of visibleTopics(); track t.id) {
+      <button [class.active]="selectedId() === t.id" [attr.aria-current]="selectedId() === t.id ? 'true' : null" (click)="selectedId.set(t.id)"><strong>{{t.name}}</strong><small>{{hasGuide(t.id) ? 'Material disponível' : 'A preparar'}}</small></button>
+    } @empty { <p class="muted">Nenhum tema corresponde à busca.</p> }</nav>
+  </aside>
+  <div class="guide-reading">
+    @if (topic(); as t) {
+    <section class="card guide-intro"><div class="section-heading"><div><span class="eyebrow">SEU MATERIAL DE ESTUDO</span><h2>{{t.name}}</h2></div><span class="badge ai-badge">Gerado por IA</span></div>
+      @if (pending()) { <p class="alert" role="status">A IA está preparando este tema. O material aparecerá aqui quando estiver pronto.</p> }
+      @if (!ai()) { <p class="alert">Conecte a IA em IA e ChatGPT para preparar novos materiais. Os materiais salvos continuam disponíveis.</p> }
+      <div class="guide-actions"><button class="button primary" [disabled]="busy() || pending() || !ai()" [attr.aria-busy]="busyAction() === 'single'" (click)="generate()">{{busyAction() === 'single' ? 'Solicitando material…' : pending() ? 'Material em preparação' : guide() ? 'Atualizar material com IA' : 'Preparar material com IA'}}</button><span class="muted">Salvo na sua biblioteca para consultar depois.</span></div>
+    </section>
+    }
+    @if (guide(); as g) {
+    <article class="card guide-document" aria-label="Material do tema">
+      <div class="guide-document-meta"><span class="badge ai-badge">Conteúdo gerado por IA</span><span>Preparado em {{g.createdAt | date:'dd/MM/yyyy · HH:mm'}}</span></div>
+      <h2>Visão geral</h2><p class="reading-text">{{g.content.overview}}</p>
+      <nav class="guide-contents" aria-label="Neste material"><strong>Neste material</strong>@for (section of g.content.sections; track $index; let i = $index) { <a [href]="'/biblioteca#guide-section-' + g.id + '-' + i" (click)="jumpTo($event, g.id, i)">{{i + 1}}. {{section.title}}</a> }</nav>
+      @for (section of g.content.sections; track $index; let i = $index) {
+        <section class="guide-section" [id]="'guide-section-' + g.id + '-' + i"><span class="eyebrow">CONCEITO {{i + 1}}</span><h2>{{section.title}}</h2><p class="reading-text">{{section.explanation}}</p><aside class="learning-example"><h3>Na prática</h3><p class="reading-text">{{section.example}}</p></aside></section>
+      }
+      <section class="guide-section"><h2>Para lembrar na prova</h2><ul class="learning-list">@for (point of g.content.keyPoints; track $index) { <li>{{point}}</li> }</ul></section>
+      <section class="guide-section"><h2>Erros comuns</h2><ul class="learning-list mistakes-list">@for (mistake of g.content.commonMistakes; track $index) { <li>{{mistake}}</li> }</ul></section>
+      <section class="guide-section"><h2>Continue aprendendo</h2><p class="muted">Links sugeridos pela IA para aprofundar o assunto. Consulte a fonte para conferir o conteúdo e sua atualização.</p>
+        @for (resource of g.content.resources; track resource.url) { <a class="source-link" [href]="resource.url" target="_blank" rel="noopener noreferrer"><strong>{{resource.title}} ↗</strong><span>{{resource.description}}</span></a> }
+        @empty { <p class="muted">Nenhum link confiável foi sugerido nesta geração.</p> }
+      </section>
+      <details class="guide-metadata"><summary>Sobre este material</summary><p class="muted">Gerado por IA; confira pontos importantes em fontes oficiais. Modelo: {{g.model}} · {{g.promptVersion}}. Uma atualização mantém esta versão disponível até o novo material ficar pronto.</p></details>
+    </article>
+    } @else { <section class="card empty-state"><h2>Transforme este tema em um roteiro de estudo</h2><p>A IA prepara uma explicação dividida em conceitos, com exemplos, pontos de revisão, erros comuns e links para continuar aprendendo.</p></section> }
+  </div>
+</div>
+}
+<app-jobs mode="guides" />

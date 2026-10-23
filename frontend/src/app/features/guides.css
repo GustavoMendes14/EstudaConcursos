@@ -1,0 +1,27 @@
+:host { display: block; }
+.guide-batch { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+.guide-batch h2 { margin-bottom: 8px; }
+.guide-batch p { font-size: 12px; margin: 0; max-width: 76ch; }
+.guide-batch .button { flex-shrink: 0; }
+@media(max-width: 950px) { .guide-batch { align-items: start; flex-direction: column; gap: 18px; } }
+.guide-layout { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+.guide-index { padding: 22px; position: sticky; top: 20px; }
+.guide-index h2 { font-size: 17px; }
+.guide-index nav { max-height: 65vh; overflow: auto; display: grid; gap: 6px; margin-top: 16px; }
+.guide-index button { text-align: left; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 12px; color: var(--ink); }
+.guide-index button.active { border-color: #cddac8; background: #eef3e9; }
+.guide-index button:hover { background: #f2f5ef; }
+.guide-index button strong { display: block; font-size: 13px; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; }
+.guide-index button small { display: block; color: #5d7162; margin-top: 3px; }
+.guide-reading { min-width: 0; display: grid; gap: 20px; }
+.guide-intro h2 { overflow-wrap: anywhere; }
+.guide-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.guide-document { padding: 34px; }
+.guide-document-meta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 11px; color: #5d7162; margin-bottom: 28px; }
+.guide-contents { display: grid; gap: 10px; background: #f7f9f4; padding: 20px; border: 1px solid var(--line); border-radius: 7px; margin: 24px 0; font-size: 13px; }
+.guide-contents a:hover { text-decoration: underline; }
+.guide-section { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 30px; scroll-margin-top: 24px; }
+.guide-metadata { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+.guide-metadata summary { font-size: 12px; cursor: pointer; margin-bottom: 10px; }
+@media(max-width: 950px) { .guide-layout { grid-template-columns: 1fr; } .guide-index { position: static; } .guide-index nav { max-height: 230px; } }
+@media(max-width: 600px) { .guide-document { padding: 20px; } .guide-intro .section-heading { flex-wrap: wrap; } }

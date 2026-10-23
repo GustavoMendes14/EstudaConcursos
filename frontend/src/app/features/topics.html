@@ -1,0 +1,93 @@
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">ORGANIZE PARA AVANÇAR</span>
+    <h1>
+      Meus temas
+      <span class="accent">.</span>
+    </h1>
+    <p>Divida o conteúdo em passos que cabem na sua rotina.</p>
+  </div>
+  <span class="count-chip">{{topics().length}} temas</span>
+</div>
+<app-contest-picker (changed)="changeContest()" />
+@if (error()) {
+<p class="alert error" role="alert">{{error()}}</p>
+} @if (success()) {
+<p class="alert success" role="status">{{success()}}</p>
+}
+<div class="two-columns">
+  <section class="card">
+    <div class="section-heading"><h2>Seu mapa de estudos</h2></div>
+    <label class="search-label">
+      <span class="sr-only">Buscar tema</span>
+      <input
+        type="search"
+        placeholder="Buscar um assunto…"
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+      />
+    </label>
+    @if (loading()) {
+    <p class="loading" role="status">Carregando temas…</p>
+    } @else { @for (row of visible(); track row.topic.id) {
+    <div class="topic-row" [style.padding-left.px]="16 + row.depth * 20">
+      <span class="topic-glyph">{{row.depth ? '↳' : '▤'}}</span>
+      <div>
+        <strong>{{row.topic.name}}</strong>
+        <small>{{row.topic.questionCount}} questões diretas</small>
+      </div>
+      <button
+        class="text-button"
+        (click)="edit(row.topic)"
+        [attr.aria-label]="'Editar ' + row.topic.name"
+      >
+        Editar ↗
+      </button>
+    </div>
+    } @empty {
+    <div class="empty-state">
+      <span class="empty-symbol">▤</span>
+      <h3>{{search() ? 'Nenhum tema encontrado.' : 'Um bom plano começa aqui.'}}</h3>
+      <p>
+        {{search() ? 'Experimente outra palavra.' : 'Crie seu primeiro tema ou envie um edital para
+        organizar os assuntos automaticamente.'}}
+      </p>
+    </div>
+    } }
+  </section>
+  <aside>
+    <form #form="ngForm" class="card form-card" (ngSubmit)="save(form)">
+      <span class="eyebrow">{{editingId ? 'AJUSTE SEU MAPA' : 'UM NOVO ASSUNTO'}}</span>
+      <h2>{{editingId ? 'Editar tema' : 'Adicionar tema'}}</h2>
+      <label>
+        Nome do tema
+        <input
+          name="name"
+          [(ngModel)]="name"
+          required
+          maxlength="150"
+          placeholder="Ex.: Direito Constitucional"
+        />
+      </label>
+      <label>
+        Tema pai
+        <span class="optional">opcional</span>
+        <select name="parentId" [(ngModel)]="parentId">
+          <option [ngValue]="null">Tema principal</option>
+          @for (topic of topics(); track topic.id) { @if (topic.id !== editingId) {
+          <option [ngValue]="topic.id">{{topic.name}}</option>
+          } }
+        </select>
+      </label>
+      <button class="button primary full" [attr.aria-busy]="busy()" [disabled]="form.invalid || busy() || (!contests.id() && !editingId)">
+        {{busy() ? 'Salvando…' : editingId ? 'Salvar alterações' : 'Adicionar tema ＋'}}
+      </button>
+      @if (editingId) {
+      <button type="button" class="button ghost full" (click)="cancel()">Cancelar edição</button>
+      }
+    </form>
+    <p class="side-tip">
+      Dica: use disciplinas como temas principais e conteúdos específicos como subtemas.
+    </p>
+  </aside>
+</div>

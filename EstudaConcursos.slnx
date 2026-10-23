@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="backend/EstudaConcursos.Api.csproj" />
+  <Project Path="tests/EstudaConcursos.Tests/EstudaConcursos.Tests.csproj" />
+</Solution>
