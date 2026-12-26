@@ -6,6 +6,8 @@ O arquivo `compose.yaml` gerencia o servidor `postgres` na porta `5432`, com a m
 
 ## Executar a aplicação completa
 
+Atualização da agenda (05/12/2026): a migration `ContestCalendar` já foi aplicada ao banco local com backup e as imagens da API/frontend foram reconstruídas. A aplicação não foi iniciada nem reiniciada. Execute `docker compose up -d` para recriar os serviços com as imagens novas quando desejar; iniciar um contêiner antigo preserva sua imagem anterior. Em outro ambiente, aplique as migrations explicitamente antes do início, conforme as instruções abaixo.
+
 Pré-requisitos: Docker com Compose e contêineres Linux, o cluster existente em `postgres_data` e `backend/appsettings.Development.json` preenchido. O arquivo de configuração precisa existir como arquivo; o Compose recusa criá-lo como diretório. Não é necessário instalar SDK .NET ou Node no host.
 
 Na raiz, usando PowerShell:
@@ -18,6 +20,14 @@ Na raiz, usando PowerShell:
 ```
 
 O script usa Docker nativo quando disponível, ou Docker no WSL Ubuntu; aceita também `-WslDistribution NOME`. `Start` constrói as imagens e aguarda os três health checks. `Stop` para somente frontend e backend, mantendo o PostgreSQL compartilhado ativo. `Build` apenas constrói as imagens.
+
+API e frontend iniciam somente por ação manual: ambos usam `restart: "no"`, sem início automático com o Docker e sem reinício automático após falhas. Execute `docker compose up`, o script de início ou inicie os contêineres manualmente quando desejar utilizar a aplicação. O PostgreSQL compartilhado preserva `unless-stopped`, pois atende também outros bancos.
+
+Para aplicar essa política em contêineres da aplicação já criados, sem iniciá-los, pará-los ou recriá-los, execute no terminal com Docker:
+
+```shell
+docker update --restart=no estudaconcursos-backend-1 estudaconcursos-frontend-1
+```
 
 No terminal que possui Docker, os equivalentes são:
 

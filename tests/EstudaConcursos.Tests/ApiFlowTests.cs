@@ -21,6 +21,140 @@ namespace EstudaConcursos.Tests;
 public sealed class ApiFlowTests
 {
     [Fact]
+    public async Task CalendarEndpointsEnforceAuthenticationCsrfOwnershipAndPersistManualDates()
+    {
+        using var baseApp = new ApiTestApplication();
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<StudyDbContext>(o => o.ReplaceService<IModelCustomizer, ContestTests.SqliteDateModel>())));
+        using var alice = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<StudyDbContext>().Database.EnsureCreatedAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/calendar")).StatusCode);
+        await Register(alice, "calendar-owner@example.invalid");
+        var owner = (await Body(await alice.GetAsync("/api/auth/me"))).GetProperty("id").GetString()!;
+        var contest = new ExamNotice { UserId = owner, Title = "Agenda de teste" };
+        using (var scope = app.Services.CreateScope()) { var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>(); db.Notices.Add(contest); await db.SaveChangesAsync(); }
+        var url = "/api/calendar/" + contest.Id;
+        var input = new CalendarUpdateInput(0, [new(Guid.Empty, "Prova", "Exam", new(2027, 1, 17), null)]);
+        alice.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PutAsJsonAsync(url, input)).StatusCode);
+        await Csrf(alice);
+        Assert.Equal(HttpStatusCode.OK, (await alice.PutAsJsonAsync(url, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await alice.PutAsJsonAsync(url, input)).StatusCode);
+        var listed = await Body(await alice.GetAsync("/api/calendar"));
+        Assert.Equal("2027-01-17", listed[0].GetProperty("events")[0].GetProperty("startsOn").GetString());
+        using var bob = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await Register(bob, "calendar-other@example.invalid");
+        Assert.Equal(0, (await Body(await bob.GetAsync("/api/calendar"))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PutAsJsonAsync(url, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsync(url + "/extract", null)).StatusCode);
+    }
+    [Theory]
+    [InlineData(false)][InlineData(true)]
+    public async Task GenerationHttpAcceptsTwentyPerTopicAndRejectsTwentyOneWithOwnershipAndCsrf(bool allTopics)
+    {
+        using var baseApp = new ApiTestApplication();
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.Configure<AiOptions>(o => { o.Provider = "ApiKey"; o.ApiKey = "synthetic-key"; o.Model = "fixture"; });
+            services.ConfigureDbContext<StudyDbContext>(o => o.ReplaceService<IModelCustomizer, ContestTests.SqliteDateModel>());
+        }));
+        using var alice = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<StudyDbContext>().Database.EnsureCreatedAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await alice.PostAsJsonAsync("/api/questions/generate", new { count = 20 })).StatusCode);
+        await Register(alice, "generation-owner@example.invalid");
+        var owner = (await Body(await alice.GetAsync("/api/auth/me"))).GetProperty("id").GetString()!;
+        var contest = new ExamNotice { UserId = owner, Board = "VUNESP", Role = "Cargo de teste", Title = "Teste" };
+        var topic = new Topic { UserId = owner, ContestId = contest.Id, Name = "Matemática", NormalizedName = "MATEMATICA" };
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>(); db.Notices.Add(contest); db.Topics.Add(topic); await db.SaveChangesAsync();
+        }
+        var input = new { topicId = allTopics ? Guid.Empty : topic.Id, contestId = contest.Id, allTopics, count = 20, board = "ignorada" };
+        alice.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/api/questions/generate", input)).StatusCode);
+        await Csrf(alice);
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/api/questions/generate", new { input.topicId, input.contestId, input.allTopics, input.board, count = 21 })).StatusCode);
+        var response = await alice.PostAsJsonAsync("/api/questions/generate", input);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>();
+            var task = await db.Jobs.SingleAsync(j => j.Kind == JobKind.GenerateQuestions);
+            Assert.Equal(20, JsonSerializer.Deserialize<GenerateInput>(task.Payload)!.Count);
+            Assert.Equal(contest.Id, task.ContestId);
+        }
+        using var bob = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await Register(bob, "generation-other@example.invalid");
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsJsonAsync("/api/questions/generate", input)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("   ", "")]
+    [InlineData("  Prefeitura — Guarda Municipal 2026  ", "Prefeitura — Guarda Municipal 2026")]
+    public async Task NoticeUploadPersistsOptionalNameAndPreservesItOnDuplicateUpload(string? title, string expected)
+    {
+        var files = new UploadFiles();
+        using var baseApp = new ApiTestApplication();
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.Configure<AiOptions>(o => { o.Provider = "ApiKey"; o.ApiKey = "synthetic-key"; o.Model = "fixture"; });
+            services.Replace(ServiceDescriptor.Singleton<INoticeFileStorage>(files));
+            services.ConfigureDbContext<StudyDbContext>(o => o.ReplaceService<IModelCustomizer, ContestTests.SqliteDateModel>());
+        }));
+        using var alice = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<StudyDbContext>().Database.EnsureCreatedAsync();
+        using (var input = NoticeUpload(title))
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.PostAsync("/api/notices", input)).StatusCode);
+        await Register(alice, "notice-owner@example.invalid");
+        alice.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+        using (var input = NoticeUpload(title))
+            Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsync("/api/notices", input)).StatusCode);
+        await Csrf(alice);
+        using (var input = NoticeUpload(new string('x', 301)))
+            Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsync("/api/notices", input)).StatusCode);
+        Assert.Empty(files.Contents);
+        using (var input = NoticeUpload(title))
+            Assert.Equal(HttpStatusCode.Accepted, (await alice.PostAsync("/api/notices", input)).StatusCode);
+        using (var input = NoticeUpload(null))
+            Assert.Equal(HttpStatusCode.Accepted, (await alice.PostAsync("/api/notices", input)).StatusCode);
+        var listed = await Body(await alice.GetAsync("/api/notices"));
+        Assert.Equal(1, listed.GetArrayLength());
+        Assert.Equal(expected, listed[0].GetProperty("title").GetString());
+        Assert.Equal("edital-original.pdf", listed[0].GetProperty("fileName").GetString());
+        Assert.Single(files.Contents);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StudyDbContext>();
+            Assert.Equal(expected, (await db.Notices.SingleAsync()).Title);
+            Assert.Equal(1, await db.Jobs.CountAsync());
+        }
+        using var bob = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await Register(bob, "notice-other@example.invalid");
+        Assert.Equal(0, (await Body(await bob.GetAsync("/api/notices"))).GetArrayLength());
+    }
+
+    private static MultipartFormDataContent NoticeUpload(string? title)
+    {
+        var input = new MultipartFormDataContent();
+        input.Add(new ByteArrayContent("%PDF-synthetic-upload"u8.ToArray()), "file", "edital-original.pdf");
+        input.Add(new StringContent("false"), "researchAfterAnalysis");
+        if (title is not null) input.Add(new StringContent(title), "title");
+        return input;
+    }
+
+    private sealed class UploadFiles : INoticeFileStorage
+    {
+        public Dictionary<string, byte[]> Contents { get; } = [];
+        public Task SaveAsync(string storageName, ReadOnlyMemory<byte> contents, CancellationToken ct)
+        { Contents.Add(storageName, contents.ToArray()); return Task.CompletedTask; }
+        public Task<Stream> OpenReadAsync(string storageName, CancellationToken ct) =>
+            Task.FromResult<Stream>(new MemoryStream(Contents[storageName]));
+        public Task DeleteAsync(string storageName, CancellationToken ct)
+        { Contents.Remove(storageName); return Task.CompletedTask; }
+    }
+
+    [Fact]
     public async Task TopicGuideHttpFlowRequiresAuthCsrfAndOwnershipAndPersistsWorkerOutput()
     {
         using var baseApp = new ApiTestApplication();

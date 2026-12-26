@@ -31,16 +31,25 @@ Abra [a aplicação](http://localhost:4200). A API continua em [localhost:5150](
 
 Para parar somente a aplicação, use `.\scripts\Application.ps1 Stop`; o PostgreSQL compartilhado permanece ativo. Na primeira instalação ou quando houver novas migrations, inicie o banco com `.\scripts\Dependencies.ps1` e execute `.\scripts\Application.ps1 Migrate` antes de subir a aplicação. As migrations continuam explícitas.
 
+A API e o frontend usam `restart: "no"`: não iniciam automaticamente com o Docker nem reiniciam após falhas. Inicie-os manualmente com `docker compose up`, pelo script acima ou pelos controles dos contêineres. O PostgreSQL compartilhado mantém sua política existente.
+
 O frontend usa Nginx para servir o build Angular e encaminhar `/api/` para a API. Credenciais são montadas somente em execução, PDFs permanecem em `backend/uploads` e as chaves dos cookies ficam em volume persistente. Essa configuração usa HTTP local e ambiente Development; hospedagem pública com HTTPS continua pendente. Ver [Docker Compose](docs/DOCKER.md) para configuração, logs e recuperação.
 
 ## Funcionalidades desta etapa
+
+- **Agenda dos concursos**: datas de inscrições, provas e demais etapas extraídas automaticamente na análise do PDF, com calendário, filtros, indicação de datas não confirmadas e acesso à evidência no edital. Para PDFs antigos, use **Ler datas com IA** na agenda. Você pode corrigir ou completar as etapas manualmente; ajustes de mesmo tipo/nome são preservados ao reler o documento. A IA não monitora retificações posteriores e a leitura depende dos limites e disponibilidade do provedor.
+- **Avisos de provas próximas**: enquanto usa a aplicação, veja um aviso quando faltarem até sete dias para uma prova com data salva, com destaque para amanhã e hoje e acesso à agenda. Não envia notificações quando a aplicação está fechada.
+- Interface unificada e navegação por planejamento, prática e progresso, com menu completo no celular, foco visível e atalhos para estudar e acompanhar prazos.
 
 - Cadastro, login e logout com ASP.NET Core Identity, cookies HttpOnly e proteção contra CSRF.
 - Entrada por e-mail ou nome de usuário para contas provisionadas. Cadastro público mantém e-mail válido e a política de senha. O papel `Administrator` existe no Identity; funcionalidades administrativas exclusivas ainda não foram implementadas.
 - Temas e subtemas próprios de cada usuário, edição e reutilização de nomes normalizados.
 - Importação manual de questões anteriores, com fonte HTTPS e confirmação do gabarito oficial.
 - Geração de questões por IA, com validação estrutural e uma segunda avaliação independente.
+- Revisão em blocos de até cinco questões, contexto compacto do edital e diagnóstico dos motivos de rejeição e chamadas de IA. Decisões salvas são reutilizadas ao retomar uma tarefa; duas rodadas sem novas aprovações encerram a tentativa parcialmente.
+- Geração por tema orientada pelo cargo, disciplina e trechos conferidos do edital, com o mesmo contexto na revisão; a análise separa os programas de editais com vários cargos por uma conferência adicional.
 - Sessões por um tema, vários ou todos, com sorteio e filtro por origem.
+- Geração de questões com IA direto em **Hora de estudar**, por tema ou para todos os temas do concurso, com quantidade por tema, acompanhamento e explicações após acertar ou errar.
 - Correção imediata no servidor, registro idempotente e histórico preservado por snapshot.
 - Explicações prontas geradas junto com as questões, reveladas após a resposta, botão para outras explicações com IA e relato de problemas. Novas sessões preservam a justificativa da questão; sessões antigas sem essa informação no snapshot mantêm a explicação sob demanda.
 - Upload de editais PDF com texto, análise em segundo plano e criação/reutilização automática de temas com evidência da página.
@@ -101,11 +110,15 @@ Ao enviar o edital, a opção **Após analisar, buscar questões anteriores da m
 
 Questões anteriores só são disponibilizadas após conferir a transcrição na prova e a correspondência no gabarito definitivo. As fontes encontradas ficam em **Ver fontes encontradas**, inclusive quando a importação não pôde ser confirmada. Páginas que exigem identificação, arquivos ilegíveis ou gabaritos sem correspondência verificável podem exigir importação manual; a aplicação não preenche lacunas inventando questões.
 
+Se a fonte recusar acesso automático, o processamento mostra o domínio e o status HTTP em **Problemas ao acessar as fontes**. HTTP 403 significa que o site não permitiu a leitura; repetir a busca não remove esse bloqueio. Consulte as fontes para importação manual com gabarito oficial ou configure outra fonte permitida da mesma banca. Limites do ChatGPT aparecem separadamente nos detalhes da falha; liberar uso da IA não garante acesso ao site da banca.
+
+As fontes padrão de VUNESP, FGV, FCC e Cebraspe incluem também `gov.br`, `jus.br` e `edu.br`, para encontrar documentos publicados pelos órgãos. Listas personalizadas continuam limitando a busca aos domínios informados: limpe o campo e salve em **Banca e fontes oficiais** para adotar os padrões, ou acrescente os domínios desejados. O leitor reconhece gabaritos com linhas de números/respostas e seções explícitas por cargo/tipo/turno; formatos ambíguos continuam rejeitados. Veja [as fontes conferidas e os limites da validação](docs/FONTES_QUESTOES.md).
+
 Em **Banco de questões → Buscar questões**, selecione um tema ou marque **Buscar para todos os temas deste concurso**. A meta começa em **10 questões por tema** e pode chegar a 50; o formulário mostra o total para todos os temas. A busca procura questões relacionadas ao assunto em diferentes provas da mesma banca e adiciona automaticamente as verificadas ao banco. Repetidas não contam para completar a meta. Acompanhe os resultados por tema em **Seus processamentos**: se as fontes forem insuficientes, o resultado fica parcial e informa quantas faltam. A busca salva seu progresso para retomar após falhas. Os atalhos do edital também usam meta de 10 por tema.
 
 Use **Filtro de banca** para buscar somente questões de uma banca específica: digite **VUNESP**, por exemplo. O filtro vale tanto para um tema quanto para todos e não altera a banca do concurso. Deixe em branco para usar a banca cadastrada no edital. O campo oferece sugestões de VUNESP, FGV, FCC e Cebraspe e aceita outras bancas com fontes configuradas. A pesquisa e a conferência respeitam a banca escolhida; questões de outra banca não completam a meta. Se já houver um lote ativo com outro filtro ou quantidade, aguarde sua conclusão antes de solicitar o novo.
 
-Em **Banco de questões → Gerar com IA**, marque **Gerar para todos os temas deste concurso** e escolha de uma a cinco questões por tema. O formulário mostra o total solicitado. Acompanhe o lote em **Seus processamentos → Ver andamento e falhas por tarefa**. Novas tentativas do lote repetem somente as falhas elegíveis. A geração guarda checkpoints privados e retoma sem recriar questões já salvas. `Jobs:Concurrency` configura de um a quatro workers; o padrão é dois. Cada worker reserva uma tarefa diferente no banco; aumentar a concorrência continua sujeito aos limites da conta/provedor.
+Em **Banco de questões → Gerar com IA**, marque **Gerar para todos os temas deste concurso** e escolha de uma a vinte questões novas por tema. Questões repetidas são descartadas e não contam para a meta; a geração usa blocos menores e tenta repor as candidatas dentro de um limite de rodadas. O formulário mostra o total solicitado. Acompanhe o lote em **Seus processamentos → Ver andamento e falhas por tarefa**. Novas tentativas do lote repetem somente as falhas elegíveis. A geração guarda checkpoints privados e retoma sem recriar questões já salvas. `Jobs:Concurrency` configura de um a quatro workers; o padrão é dois. Cada worker reserva uma tarefa diferente no banco; aumentar a concorrência continua sujeito aos limites da conta/provedor.
 
 Se uma tarefa falhar, use **Tentar novamente**, inclusive após três ou mais execuções. Em um lote, **Tentar novamente tarefas com falha** repete somente as partes com erro, preservando o que já terminou e o que ainda está em andamento. Também é possível repetir uma parte pelos detalhes. O botão mostra o agendamento e confirma quando o servidor aceita a solicitação; falhas antigas continuam disponíveis no painel. A repetição automática permanece limitada e uma nova execução manual depende do clique do usuário.
 
@@ -131,6 +144,7 @@ Os fluxos de simulados e execução concorrente foram testados com IA simulada; 
 
 - OCR de PDFs digitalizados ainda não está integrado; a aplicação informa essa limitação sem inventar assuntos.
 - A importação automática cobre documentos públicos com texto e gabarito definitivo verificáveis; não acessa material autenticado nem garante encontrar questões para todo assunto. A importação manual continua disponível com confirmação da fonte e do gabarito.
+- **Buscar questões** abre as fontes encontradas e extrai as questões relacionadas ao tema para salvar enunciado, alternativas e gabarito no banco. O painel conta questões efetivamente salvas e atualiza a lista durante a importação. Somente links, sem nenhuma questão confirmada, resultam em falha; questões confirmadas abaixo da meta ficam disponíveis com resultado parcial. Gabaritos com numeração ambígua de vários cargos exigem conferência manual.
 - O painel apresenta totais e histórico. Relatórios por tema/período e revisão espaçada são próximos passos.
 - Validação de questões geradas é automática e pode falhar; relatos retiram a questão das próximas sessões.
 - Processador hospedado com concorrência limitada e reservas renováveis; execuções interrompidas ficam disponíveis para nova tentativa após expirar o prazo de recuperação.

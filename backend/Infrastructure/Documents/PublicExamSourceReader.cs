@@ -7,7 +7,9 @@ namespace EstudaConcursos.Infrastructure;
 
 public sealed partial class PublicExamSourceReader(IHttpClientFactory clients, IPdfTextExtractor pdf) : IPublicExamSourceReader
 {
-    public async Task<string> Read(string url, IReadOnlyCollection<string> allowedDomains, CancellationToken ct)
+    public async Task<string> Read(string url, IReadOnlyCollection<string> allowedDomains, CancellationToken ct) =>
+        (await ReadDocument(url, allowedDomains, ct)).Text;
+    public async Task<PublicExamDocument> ReadDocument(string url, IReadOnlyCollection<string> allowedDomains, CancellationToken ct)
     {
         try
         {
@@ -18,7 +20,10 @@ public sealed partial class PublicExamSourceReader(IHttpClientFactory clients, I
                 using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
                 if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
                 { url = new Uri(new Uri(url), location).AbsoluteUri; continue; }
-                if (!response.IsSuccessStatusCode) throw new AppException(422, "A fonte pública não pôde ser acessada para verificar o gabarito.");
+                if (!response.IsSuccessStatusCode)
+                    throw new ExamSourceAccessException(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+                        ? "access_denied" : "http_error", (int)response.StatusCode,
+                        $"A fonte pública recusou o acesso (HTTP {(int)response.StatusCode}); não foi possível conferir a prova e o gabarito.");
                 if (response.Content.Headers.ContentLength > 8 * 1024 * 1024) throw new AppException(422, "Fonte acima do limite de oito MB.");
                 await using var body = await response.Content.ReadAsStreamAsync(ct);
                 using var memory = new MemoryStream(); var buffer = new byte[32768]; int read;
@@ -29,18 +34,32 @@ public sealed partial class PublicExamSourceReader(IHttpClientFactory clients, I
                 }
                 var bytes = memory.ToArray();
                 if (bytes.AsSpan().StartsWith("%PDF-"u8))
-                    return string.Join("\n", (await pdf.ExtractAsync(new MemoryStream(bytes), ct)).Select(p => p.Text));
+                    return new(url, string.Join("\n", (await pdf.ExtractAsync(new MemoryStream(bytes), ct)).Select(p => p.Text)), []);
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
                 if (mediaType is not ("text/html" or "text/plain")) throw new AppException(422, "Formato da fonte não suportado para conferência.");
                 var html = System.Text.Encoding.UTF8.GetString(bytes);
                 var text = WebUtility.HtmlDecode(Tags().Replace(Scripts().Replace(html, " "), " "));
                 if (text.Length > 300000) throw new AppException(422, "Texto da fonte excede o limite de conferência.");
-                return text;
+                return new(url, text, ExtractLinks(html, url, allowedDomains));
             }
             throw new AppException(422, "A fonte redirecionou muitas vezes.");
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new AppException(422, "A fonte demorou para responder; questão mantida fora das sessões."); }
-        catch (HttpRequestException) { throw new AppException(422, "A fonte não pôde ser acessada para conferir a questão."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new ExamSourceAccessException("timeout", null, "A fonte demorou para responder; questão mantida fora das sessões."); }
+        catch (HttpRequestException) { throw new ExamSourceAccessException("connection_error", null, "A fonte não pôde ser acessada para conferir a questão."); }
+    }
+    public static IReadOnlyList<PublicExamLink> ExtractLinks(string html, string pageUrl, IReadOnlyCollection<string> domains)
+    {
+        var result = new List<PublicExamLink>();
+        foreach (Match match in Anchors().Matches(Scripts().Replace(html, " ")))
+        {
+            var href = WebUtility.HtmlDecode(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value);
+            if (!Uri.TryCreate(new Uri(pageUrl), href, out var url) || !SourceDomainRules.Allows(url.AbsoluteUri, domains) ||
+                result.Any(l => l.Url == url.AbsoluteUri)) continue;
+            var title = WebUtility.HtmlDecode(Tags().Replace(match.Groups[4].Value, " ")).Trim();
+            result.Add(new(title[..Math.Min(title.Length, 200)], url.AbsoluteUri));
+            if (result.Count == 80) break;
+        }
+        return result;
     }
     public static SocketsHttpHandler Handler() => new()
     {
@@ -68,4 +87,6 @@ public sealed partial class PublicExamSourceReader(IHttpClientFactory clients, I
     private static partial Regex Scripts();
     [GeneratedRegex(@"<[^>]*>", RegexOptions.NonBacktracking)]
     private static partial Regex Tags();
+    [GeneratedRegex("<a\\b[^>]*?\\bhref\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))[^>]*>([\\s\\S]*?)</a\\s*>", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
+    private static partial Regex Anchors();
 }

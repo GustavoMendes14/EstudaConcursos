@@ -40,7 +40,7 @@ public sealed class NoticesController(NoticeService notices, AiWorkflows ai) : A
     {
         await using var content = input.File.OpenReadStream();
         var job = await notices.Upload(UserId, input.File.FileName, input.File.Length, content, input.Role ?? "", ct,
-            input.ResearchAfterAnalysis, input.SourceDomains ?? "");
+            input.ResearchAfterAnalysis, input.SourceDomains ?? "", input.Title);
         return Accepted($"/api/jobs/{job.Id}", job);
     }
 }

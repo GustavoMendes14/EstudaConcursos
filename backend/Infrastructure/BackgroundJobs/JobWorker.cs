@@ -3,6 +3,7 @@ using EstudaConcursos.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace EstudaConcursos.Infrastructure;
 
@@ -47,13 +48,21 @@ public sealed class JobWorker(IServiceScopeFactory scopes, ILogger<JobWorker> lo
         error.ProviderError?.Code is "invalid_json_schema" or "model_not_found" or "subscription_sharing_unsupported_capability" or
             "subscription_sharing_usage_limit_exceeded" or "insufficient_quota" or "credit_balance_exhausted" or "rate_limit_exceeded";
 
+    public static string WithProviderError(string? result, ProviderErrorDetails details)
+    {
+        var summary = result is null ? new JsonObject() : JsonNode.Parse(result) as JsonObject ?? new JsonObject();
+        summary["errorDetails"] = JsonSerializer.SerializeToNode(details, JsonSerializerOptions.Web);
+        return summary.ToJsonString();
+    }
+
     public static Task<int> FailQueuedSiblings(StudyDbContext db, BackgroundJob failed, AppException error, CancellationToken ct)
     {
         if (!failed.ParentJobId.HasValue || !BlocksBatch(error)) return Task.FromResult(0);
+        var diagnostic = JsonSerializer.Serialize(new { errorDetails = error.ProviderError }, JsonSerializerOptions.Web);
         return db.Jobs.Where(x => x.UserId == failed.UserId && x.ParentJobId == failed.ParentJobId && x.Status == JobStatus.Queued)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, JobStatus.Failed)
                 .SetProperty(x => x.Error, "Lote interrompido antes desta chamada: " + error.Message)
-                .SetProperty(x => x.Result, failed.Result).SetProperty(x => x.UpdatedAt, DateTimeOffset.UtcNow), ct);
+                .SetProperty(x => x.Result, diagnostic).SetProperty(x => x.UpdatedAt, DateTimeOffset.UtcNow), ct);
     }
 
     private async Task Run(CancellationToken stoppingToken)
@@ -101,7 +110,7 @@ public sealed class JobWorker(IServiceScopeFactory scopes, ILogger<JobWorker> lo
                                 ? JobStatus.Queued : JobStatus.Failed;
                             job.Error = ex.Message;
                             if (ex.ProviderError is not null)
-                                job.Result = JsonSerializer.Serialize(new { errorDetails = ex.ProviderError }, JsonSerializerOptions.Web);
+                                job.Result = WithProviderError(job.Result, ex.ProviderError);
                             await FailQueuedSiblings(db, job, ex, lifetime.Token);
                         }
                         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }

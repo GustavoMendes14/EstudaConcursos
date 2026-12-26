@@ -300,7 +300,7 @@ public sealed class SimulationTests : IAsyncLifetime
         var other = new BackgroundJob { UserId = "alice", Kind = JobKind.GenerateAllTopics, Status = JobStatus.Processing };
         db.Jobs.AddRange(parent, other);
         var failed = new BackgroundJob { UserId = "alice", ParentJobId = parent.Id, Kind = JobKind.SearchSources,
-            Status = JobStatus.Failed, Attempts = 1, Result = "{\"errorDetails\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}" };
+            Status = JobStatus.Failed, Attempts = 1, Result = "{\"imported\":3,\"sources\":[{\"url\":\"https://example.org/proof.pdf\"}],\"errorDetails\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}" };
         var pending = new BackgroundJob { UserId = "alice", ParentJobId = parent.Id, Kind = JobKind.SearchSources, Checkpoint = "{\"Rounds\":1}" };
         var running = new BackgroundJob { UserId = "alice", ParentJobId = parent.Id, Kind = JobKind.SearchSources, Status = JobStatus.Processing };
         var done = new BackgroundJob { UserId = "alice", ParentJobId = parent.Id, Kind = JobKind.SearchSources, Status = JobStatus.Completed };
@@ -311,7 +311,10 @@ public sealed class SimulationTests : IAsyncLifetime
         Assert.Equal(1, await JobWorker.FailQueuedSiblings(db, failed, error, default));
         await db.Entry(pending).ReloadAsync();
         Assert.Equal(JobStatus.Failed, pending.Status); Assert.Equal(0, pending.Attempts);
-        Assert.Equal("{\"Rounds\":1}", pending.Checkpoint); Assert.Equal(failed.Result, pending.Result);
+        Assert.Equal("{\"Rounds\":1}", pending.Checkpoint);
+        Assert.Equal("subscription_sharing_usage_limit_exceeded", JsonDocument.Parse(pending.Result!).RootElement.GetProperty("errorDetails").GetProperty("code").GetString());
+        Assert.False(JsonDocument.Parse(pending.Result!).RootElement.TryGetProperty("imported", out _));
+        Assert.False(JsonDocument.Parse(pending.Result!).RootElement.TryGetProperty("sources", out _));
         Assert.Contains("antes desta chamada", pending.Error);
         await db.Entry(running).ReloadAsync(); await db.Entry(done).ReloadAsync(); await db.Entry(unrelated).ReloadAsync();
         Assert.Equal(JobStatus.Processing, running.Status); Assert.Equal(JobStatus.Completed, done.Status); Assert.Equal(JobStatus.Queued, unrelated.Status);
@@ -346,9 +349,9 @@ public sealed class SimulationTests : IAsyncLifetime
             new QuestionService(new QuestionRepository(db), new TopicRepository(db), db), jobs, new Files(), new Pdf());
         var job = await workflows.RequestGeneration("alice", new(topic.Id, contest.Board, 3, contest.Id), default);
         job.Status = JobStatus.Processing;
-        ai.FailReviewAt = 2;
+        ai.FailReviewAt = 1;
         await Assert.ThrowsAsync<AppException>(() => workflows.Process(job, default));
-        Assert.Equal(1, await db.Questions.CountAsync()); Assert.NotNull(job.Checkpoint);
+        Assert.Equal(0, await db.Questions.CountAsync()); Assert.NotNull(job.Checkpoint);
         ai.FailReviewAt = 0;
         ai.Model = "another-review-model";
         await workflows.Process(job, default);
@@ -357,7 +360,7 @@ public sealed class SimulationTests : IAsyncLifetime
         Assert.All(await db.Questions.ToListAsync(), q =>
         {
             Assert.NotNull(q.Rationale);
-            Assert.Equal("prompt:questions-v2-explanation", q.SourceReference);
+            Assert.Equal("prompt:questions-v5-batch-review", q.SourceReference);
         });
     }
     [Theory]
@@ -373,9 +376,10 @@ public sealed class SimulationTests : IAsyncLifetime
         var batch = new GeneratedBatch([new("Questão sintética sem explicação utilizável.", ["A", "B"], 1, rationale!)]);
         job.Checkpoint = JsonSerializer.Serialize(new GenerationCheckpoint(batch, 0, 0));
         await workflows.Process(job, default);
-        Assert.Empty(await db.Questions.ToListAsync());
-        Assert.Equal(JobStatus.Partial, job.Status);
-        Assert.Equal(0, JsonSerializer.Deserialize<GenerationCheckpoint>(job.Checkpoint!)!.Accepted);
+        Assert.DoesNotContain(await db.Questions.ToListAsync(), q => q.Statement == batch.Questions[0].Statement);
+        Assert.All(await db.Questions.ToListAsync(), q => Assert.True(q.Rationale!.Length >= 10));
+        Assert.Equal(JobStatus.Completed, job.Status);
+        Assert.Equal(1, JsonSerializer.Deserialize<GenerationCheckpoint>(job.Checkpoint!)!.Accepted);
     }
     [Fact]
     public async Task EveryClickCreatesNewCompleteProofAndPreservesPendingAndFinishedHistory()
@@ -492,6 +496,14 @@ public sealed class SimulationTests : IAsyncLifetime
         {
             Calls++;
             if (typeof(T) == typeof(SimulationPlan)) return Task.FromResult((T)(object)ExtractedPlan!);
+            if (typeof(T) == typeof(GenerationBatchReview))
+            {
+                reviews++;
+                if (FailReviewAt == reviews) throw new AppException(503, "Interrupção sintética");
+                var dataJson = JsonSerializer.SerializeToElement(data, JsonSerializerOptions.Web);
+                return Task.FromResult((T)(object)new GenerationBatchReview(dataJson.GetProperty("questions").EnumerateArray()
+                    .Select(q => new GenerationReviewItem(q.GetProperty("index").GetInt32(), !Reject, 1, Reject ? "other" : "approved")).ToArray()));
+            }
             if (typeof(T) == typeof(ValidationResult))
             {
                 reviews++;

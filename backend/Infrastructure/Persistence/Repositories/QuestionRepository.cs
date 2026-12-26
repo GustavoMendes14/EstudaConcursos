@@ -6,6 +6,21 @@ namespace EstudaConcursos.Infrastructure;
 
 public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
 {
+    public async Task<IReadOnlyCollection<string>> GenerationStatementKeysAsync(string userId, Guid? contestId, CancellationToken ct) =>
+        (await db.Questions.AsNoTracking().Where(q => q.UserId == userId && q.ContestId == contestId)
+            .Select(q => q.Statement).ToListAsync(ct)).Select(QuestionNovelty.StatementKey).ToHashSet(StringComparer.Ordinal);
+    public async Task<IReadOnlyList<QuestionGenerationReference>> GenerationReferencesAsync(string userId, Guid? contestId, CancellationToken ct) =>
+        await db.Questions.AsNoTracking().Where(q => q.UserId == userId && q.ContestId == contestId)
+            .OrderByDescending(q => q.CreatedAt).ThenBy(q => q.Id)
+            .Select(q => new QuestionGenerationReference(q.Id, q.Statement,
+                q.Alternatives.OrderBy(a => a.Position).Select(a => a.Text).ToArray(), q.Topics.Select(t => t.TopicId).ToArray()))
+            .ToListAsync(ct);
+    public async Task LockGenerationPublicationAsync(string userId, CancellationToken ct)
+    {
+        // Used only within a short publication transaction; also covers the legacy collection.
+        if (await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, u => u.DisplayName), ct) == 0)
+            throw new AppException(404, "Usuário não encontrado.");
+    }
     public Task<Question?> FindAsync(string userId, Guid id, CancellationToken ct) =>
         db.Questions.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == id, ct);
     public Task<Question?> FindByFingerprintAsync(string userId, string fingerprint, CancellationToken ct, Guid? contestId = null) =>

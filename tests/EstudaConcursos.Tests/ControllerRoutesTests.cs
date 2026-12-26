@@ -33,7 +33,8 @@ public sealed class ControllerRoutesTests
             "GET /api/simulations", "GET /api/simulations/template", "POST /api/simulations", "POST /api/simulations/plan/{contestId:guid}",
             "GET /api/simulations/{id:guid}", "POST /api/simulations/{id:guid}/start", "POST /api/simulations/{id:guid}/finish",
             "POST /api/simulations/{id:guid}/items/{itemId:guid}/answer", "POST /api/simulations/{id:guid}/retake",
-            "GET /api/topic-guides", "POST /api/topic-guides", "POST /api/topic-guides/batch"
+            "GET /api/topic-guides", "POST /api/topic-guides", "POST /api/topic-guides/batch",
+            "GET /api/calendar", "PUT /api/calendar/{id:guid}", "POST /api/calendar/{id:guid}/extract"
         ];
         Assert.Equal(expected.Order(), actual.Order());
         foreach (var endpoint in endpoints)

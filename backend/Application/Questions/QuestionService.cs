@@ -6,6 +6,11 @@ namespace EstudaConcursos.Application;
 
 public sealed class QuestionService(IQuestionRepository repository, ITopicRepository topics, IUnitOfWork unitOfWork)
 {
+    public Task<IReadOnlyList<QuestionGenerationReference>> GenerationReferences(string userId, Guid? contestId, CancellationToken ct) =>
+        repository.GenerationReferencesAsync(userId, contestId, ct);
+    public Task LockGenerationPublication(string userId, CancellationToken ct) => repository.LockGenerationPublicationAsync(userId, ct);
+    public Task<IReadOnlyCollection<string>> GenerationStatementKeys(string userId, Guid? contestId, CancellationToken ct) =>
+        repository.GenerationStatementKeysAsync(userId, contestId, ct);
     public Task<PageResponse<QuestionSummary>> List(string userId, int? page, CancellationToken ct, Guid? contestId = null) =>
         repository.ListAsync(userId, Math.Clamp(page ?? 1, 1, 100000), ct, contestId);
 

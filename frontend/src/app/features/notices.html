@@ -5,7 +5,7 @@
       Meus concursos
       <span class="accent">.</span>
     </h1>
-    <p>Seu edital se transforma em um mapa de assuntos para estudar.</p>
+    <p>Seu edital se transforma em um mapa de assuntos e datas para se planejar.</p>
   </div>
 </div>
 @if (error()) {
@@ -20,7 +20,7 @@
       <h2>Adicione seu edital</h2>
       <p class="muted">
         A IA identifica os conteúdos e cria automaticamente os temas que ainda não estão no seu
-        mapa.
+        mapa. As datas encontradas no cronograma vão automaticamente para a Agenda dos concursos.
       </p>
       @if (!ai()) {
       <p class="alert">
@@ -28,6 +28,16 @@
         manualmente enquanto isso.
       </p>
       }
+      <label>
+        Nome do concurso
+        <span class="optional">opcional</span>
+        <input name="title" [(ngModel)]="title" maxlength="300"
+          placeholder="Ex.: Prefeitura de Paulínia — Guarda Municipal 2026"
+          aria-describedby="contest-name-help" />
+      </label>
+      <small id="contest-name-help" class="muted">
+        Escolha o nome que aparecerá na aplicação. Em branco, usamos o nome do PDF até a análise identificar o concurso.
+      </small>
       <label class="upload-area">
         <span class="upload-icon" aria-hidden="true">↥</span>
         <strong>{{file ? file.name : 'Selecione o PDF do edital'}}</strong>
@@ -56,11 +66,12 @@
       <label class="checkbox-label"><input type="checkbox" name="researchAfterAnalysis" [(ngModel)]="researchAfterAnalysis" />
         <span>Após analisar, buscar questões anteriores da mesma banca para cada tema</span></label>
       <label>Domínios oficiais para a busca <span class="optional">opcional para VUNESP</span>
-        <input name="sourceDomains" [(ngModel)]="sourceDomains" maxlength="2600" placeholder="Ex.: vunesp.com.br" />
+        <input name="sourceDomains" [(ngModel)]="sourceDomains" maxlength="2600" placeholder="Em branco: fontes padrão da banca" />
       </label>
+      <p class="muted">Para VUNESP, FGV, FCC e Cebraspe, as fontes padrão incluem a banca e publicações de órgãos em gov.br, jus.br e edu.br. Uma lista preenchida limita a busca aos domínios informados.</p>
       <p class="muted">A busca usa a IA e pode levar vários minutos por tema. Cada concurso terá seus próprios temas e questões.
         Questões só entram nas sessões após a conferência da prova e do gabarito definitivo.</p>
-      <button class="button primary full" [attr.aria-busy]="busyAction() === 'upload'" [disabled]="!file || busy() || !ai()">
+      <button class="button primary full" [attr.aria-busy]="busyAction() === 'upload'" [disabled]="!file || form.invalid || busy() || !ai()">
         {{busyAction() === 'upload' ? 'Enviando edital…' : 'Analisar e organizar temas ✧'}}
       </button>
     </form>
@@ -87,6 +98,7 @@
       </a>
       <div class="ai-actions">
         <a class="button secondary" routerLink="/temas" (click)="useContest(notice)">Temas deste concurso</a>
+        <a class="button secondary" routerLink="/agenda">Ver agenda e prazos</a>
         <a class="button ghost" routerLink="/questoes" (click)="useContest(notice)">Questões e geração com IA</a>
         <a class="text-link" routerLink="/estudar" (click)="useContest(notice)">Estudar →</a>
         <button class="text-button" [attr.aria-busy]="busyAction() === 'research:' + notice.id" [disabled]="busy() || !ai() || !notice.topics.length" (click)="research(notice)">{{busyAction() === 'research:' + notice.id ? 'Agendando busca…' : 'Buscar questões por tema ↗'}}</button>
@@ -94,7 +106,8 @@
       </div>
       <details><summary>Banca e fontes oficiais do concurso</summary>
         <label>Banca <input [(ngModel)]="settings[notice.id].board" maxlength="150" /></label>
-        <label>Domínios permitidos <input [(ngModel)]="settings[notice.id].sourceDomains" placeholder="vunesp.com.br" maxlength="2600" /></label>
+        <label>Domínios permitidos <input [(ngModel)]="settings[notice.id].sourceDomains" placeholder="Em branco: fontes padrão da banca" maxlength="2600" /></label>
+        <p class="muted">Em branco, VUNESP, FGV, FCC e Cebraspe usam o site da banca e publicações em gov.br, jus.br e edu.br. Para usar essas fontes em uma lista personalizada, inclua os domínios separados por vírgula.</p>
         <label class="checkbox-label"><input type="checkbox" [(ngModel)]="settings[notice.id].researchAfterAnalysis" />Buscar após a análise do edital</label>
         <button class="button secondary" [attr.aria-busy]="busyAction() === 'settings:' + notice.id" [disabled]="busy()" (click)="saveSettings(notice)">{{busyAction() === 'settings:' + notice.id ? 'Salvando configurações…' : 'Salvar configurações'}}</button>
       </details>

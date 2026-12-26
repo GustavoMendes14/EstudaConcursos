@@ -14,7 +14,8 @@
             "tsConfig": "tsconfig.app.json",
             "index": "src/index.html",
             "styles": [
-              "src/styles.css"
+              "src/styles.css",
+              "src/ui-refresh.css"
             ],
             "outputPath": "dist/estudaconcursos"
           },

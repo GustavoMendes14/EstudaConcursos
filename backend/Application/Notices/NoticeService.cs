@@ -29,12 +29,13 @@ public sealed class NoticeService(INoticeRepository repository, IJobRepository j
         return new(await storage.OpenReadAsync(notice.StorageName, ct), notice.FileName);
     }
     public async Task<JobResponse> Upload(string userId, string fileName, long length, Stream content, string role, CancellationToken ct,
-        bool researchAfterAnalysis = true, string sourceDomains = "")
+        bool researchAfterAnalysis = true, string sourceDomains = "", string? title = null)
     {
         jobService.RequireConfigured();
         if (length is < 5 or > MaximumBytes || !Path.GetExtension(fileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             throw new AppException(400, "Envie um PDF de até 15 MB.");
         role = role.Trim();
+        title = string.IsNullOrWhiteSpace(title) ? "" : Guard.Text(title, "Nome do concurso", 300);
         var domains = SourceDomainRules.Parse(sourceDomains);
         if (role.Length > 300)
             throw new AppException(400, "O cargo deve ter até 300 caracteres.");
@@ -60,7 +61,8 @@ public sealed class NoticeService(INoticeRepository repository, IJobRepository j
                 FileName = Guard.Text(Path.GetFileName(fileName), "Nome do arquivo", 250),
                 StorageName = Guid.NewGuid().ToString("N") + ".pdf",
                 Sha256 = hash,
-                Role = role
+                Role = role,
+                Title = title
             };
             await storage.SaveAsync(notice.StorageName, bytes, ct);
             repository.Add(notice);
@@ -70,6 +72,7 @@ public sealed class NoticeService(INoticeRepository repository, IJobRepository j
             }
             catch { await storage.DeleteAsync(notice.StorageName, CancellationToken.None); throw; }
         }
+        if (title.Length > 0) notice.Title = title;
         notice.ResearchAfterAnalysis = researchAfterAnalysis;
         if (domains.Length > 0) notice.SourceDomains = string.Join(", ", domains);
         await unitOfWork.SaveChangesAsync(ct);

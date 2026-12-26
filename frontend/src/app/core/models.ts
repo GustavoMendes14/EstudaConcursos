@@ -86,9 +86,19 @@ export interface Dashboard {
   accuracy: number;
   recentSessions: SessionSummary[];
 }
+export interface CalendarEventInput {
+  id: string; title: string; kind: string; startsOn: string | null; endsOn: string | null; notes: string;
+}
+export interface CalendarEvent extends CalendarEventInput {
+  source: 'Ai' | 'Manual'; page: number | null; evidence: string;
+}
+export interface CalendarContest {
+  id: string; title: string; role: string; board: string; revision: number; extractedAt: string | null;
+  events: CalendarEvent[]; rejected: number;
+}
 export interface Job {
   id: string;
-  kind: 'AnalyzeNotice' | 'GenerateQuestions' | 'SearchSources' | 'GenerateAllTopics' | 'ResearchContest' | 'AnalyzeSimulation' | 'GenerateSimulation' | 'GenerateSimulationPart' | 'PrepareSimulation' | 'GenerateTopicGuide' | 'GenerateTopicGuides';
+  kind: 'AnalyzeNotice' | 'GenerateQuestions' | 'SearchSources' | 'GenerateAllTopics' | 'ResearchContest' | 'AnalyzeSimulation' | 'GenerateSimulation' | 'GenerateSimulationPart' | 'PrepareSimulation' | 'GenerateTopicGuide' | 'GenerateTopicGuides' | 'ExtractNoticeDates';
   contestId?: string | null;
   parentJobId?: string | null;
   label?: string | null;
@@ -103,6 +113,13 @@ export interface Job {
     nextStep?: string;
     total?: number;
     processed?: number;
+    completed?: number;
+    phase?: string;
+    documentsRead?: number;
+    sourcesProcessed?: number;
+    unreadableSources?: number;
+    extractedCandidates?: number;
+    sourceFailures?: { host: string; code: string; httpStatus: number | null }[];
     queued?: number;
     running?: number;
     paused?: number;
@@ -110,6 +127,16 @@ export interface Job {
     failed?: number;
     imported?: number;
     accepted?: number;
+    duplicates?: number;
+    rejected?: number;
+    rounds?: number;
+    stopReason?: 'no_progress' | 'round_limit' | null;
+    rejectionReasons?: { code: string; message: string; count: number }[];
+    performance?: {
+      generationCalls: number; reviewCalls: number;
+      generationMilliseconds: number; reviewMilliseconds: number;
+      generationInputCharacters: number; reviewInputCharacters: number;
+    };
     requested?: number;
     missing?: number;
     board?: string;

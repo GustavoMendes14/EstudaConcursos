@@ -4,6 +4,7 @@ import { Auth } from './core/api';
 const authenticated: CanActivateFn = () =>
   inject(Auth).user() ? true : inject(Router).createUrlTree(['/entrar']);
 export const routes: Routes = [
+  { path: 'agenda', canActivate: [authenticated], loadComponent: () => import('./features/calendar').then(m => m.CalendarPage) },
   { path: 'biblioteca', canActivate: [authenticated], loadComponent: () => import('./features/guides').then(m => m.GuidesPage) },
   { path: 'simulados', canActivate: [authenticated], loadComponent: () => import('./features/simulations').then(m => m.SimulationsPage) },
   { path: 'simulados/:id', canActivate: [authenticated], loadComponent: () => import('./features/simulations').then(m => m.SimulationsPage) },

@@ -1,9 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { Api, ApiError } from '../core/api';
 import { StudyPage } from './study';
 import { StudySession } from '../core/models';
+import { Contests } from '../core/contests';
+import { JobsPanel } from '../shared/jobs';
+import { By } from '@angular/platform-browser';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const sample = (): StudySession => ({
@@ -36,6 +39,197 @@ const sample = (): StudySession => ({
       preparedExplanation: null,
     },
   ],
+});
+
+describe('Gerar questões na Hora de estudar', () => {
+  const api = { get: vi.fn(), post: vi.fn() };
+  const topics = [
+    { id: 'portugues', name: 'Português', parentId: null, questionCount: 0 },
+    { id: 'ortografia', name: 'Ortografia', parentId: 'portugues', questionCount: 0 },
+    { id: 'matematica', name: 'Matemática', parentId: null, questionCount: 2 },
+  ];
+  beforeEach(async () => {
+    vi.resetAllMocks(); localStorage.clear();
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'first', title: 'Primeiro concurso', board: 'VUNESP', role: '' },
+        { id: 'second', title: 'Segundo concurso', board: 'FGV', role: '' }] :
+      url === '/topics?contestId=first' ? topics : url === '/topics?contestId=second' ?
+        [{ id: 'direito', name: 'Direito Constitucional', parentId: null, questionCount: 1 }] :
+      url === '/capabilities' ? { ai: true } : []));
+    api.post.mockResolvedValue({ id: 'generation' });
+    await TestBed.configureTestingModule({ imports: [StudyPage], providers: [provideRouter([]),
+      { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({})) } },
+      { provide: Api, useValue: api }] }).compileComponents();
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  });
+
+  it('mostra todos os temas e suas disciplinas, inclusive os que ainda não têm questões, e troca de concurso', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('.study-topic')).toHaveLength(3);
+    expect(root.querySelector('[data-topic-id="ortografia"]')?.textContent).toContain('Português');
+    expect(root.querySelector('[data-topic-id="portugues"]')?.textContent).toContain('0 questões');
+    expect(root.querySelectorAll('[data-action="generate-topic"]')).toHaveLength(3);
+    page.selectTopic('portugues'); page.topicQuery.set('Ortografia');
+    const picker = root.querySelector<HTMLSelectElement>('[aria-label="Concurso selecionado"]')!;
+    picker.value = 'second'; picker.dispatchEvent(new Event('change'));
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(page.selectedTopics).toEqual([]); expect(page.topicQuery()).toBe('');
+    expect(root.querySelectorAll('.study-topic')).toHaveLength(1);
+    expect(root.textContent).toContain('Direito Constitucional'); expect(root.textContent).not.toContain('Ortografia');
+    expect(api.get).toHaveBeenCalledWith('/topics?contestId=second'); fixture.destroy();
+  });
+
+  it('gera para o tema clicado e deixa a sessão pronta para estudar questões de IA desse tema', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    fixture.nativeElement.querySelector('[data-topic-id="ortografia"] [data-action="generate-topic"]').click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(api.post).toHaveBeenCalledWith('/questions/generate', {
+      topicId: 'ortografia', contestId: 'first', allTopics: false, board: 'VUNESP', count: 5,
+    });
+    expect(page.selectedTopics).toEqual(['ortografia']); expect(page.origin).toBe('AiGenerated');
+    expect(page.generationMessage()).toContain('Ortografia');
+    api.post.mockResolvedValueOnce(sample());
+    fixture.nativeElement.querySelector('[data-action="start-study"]').click(); await fixture.whenStable();
+    expect(api.post).toHaveBeenLastCalledWith('/study/sessions', {
+      topicIds: ['ortografia'], origin: 'AiGenerated', count: 10, contestId: 'first',
+    });
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/estudar', 'session']); fixture.destroy();
+  });
+
+  it('gera para todos os temas, com quantidade por tema e total visível, mesmo com a lista filtrada', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges(); await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const quantity = root.querySelector<HTMLSelectElement>('[name="generationCount"]')!;
+    quantity.value = quantity.options[1].value; quantity.dispatchEvent(new Event('change'));
+    page.topicQuery.set('Ortografia'); page.selectTopic('portugues');
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(root.querySelectorAll('.study-topic')).toHaveLength(1);
+    expect(root.querySelector('.generation-total')?.textContent).toContain('3 temas × 2 questões = 6');
+    root.querySelector<HTMLButtonElement>('[data-action="generate-all"]')!.click(); await fixture.whenStable();
+    expect(api.post).toHaveBeenCalledWith('/questions/generate', {
+      topicId: '00000000-0000-0000-0000-000000000000', contestId: 'first', allTopics: true, board: 'VUNESP', count: 2,
+    });
+    expect(page.selectedTopics).toEqual([]); expect(page.generationMessage()).toContain('todos os temas'); fixture.destroy();
+  });
+
+  it.each([false, true])('permite escolher vinte questões por tema na geração individual/em lote (%s)', async allTopics => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges(); await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const quantity = root.querySelector<HTMLSelectElement>('[name="generationCount"]')!;
+    expect(quantity.options).toHaveLength(20);
+    quantity.value = quantity.options[19].value; quantity.dispatchEvent(new Event('change'));
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(root.querySelector('.generation-total')?.textContent).toContain('3 temas × 20 questões = 60');
+    const button = root.querySelector<HTMLButtonElement>(allTopics ? '[data-action="generate-all"]' :
+      '[data-topic-id="ortografia"] [data-action="generate-topic"]')!;
+    expect(button.disabled).toBe(false); button.click(); await fixture.whenStable();
+    expect(api.post).toHaveBeenCalledWith('/questions/generate', expect.objectContaining({ count: 20, allTopics,
+      topicId: allTopics ? '00000000-0000-0000-0000-000000000000' : 'ortografia' }));
+    api.post.mockClear(); page.generationCount = 21;
+    expect(page.canGenerate()).toBe(false); await page.generate(); expect(api.post).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('mostra o envio sem confirmar antes da resposta, impede clique repetido e permite recuperar uma falha', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    let reject!: (reason: Error) => void;
+    api.post.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    const pending = page.generate('portugues'); fixture.detectChanges();
+    expect(page.generationMessage()).toBe('');
+    expect(fixture.nativeElement.querySelector('[data-topic-id="portugues"] button').getAttribute('aria-busy')).toBe('true');
+    expect(fixture.nativeElement.querySelector('[data-action="generate-all"]').disabled).toBe(true);
+    await page.generate(); expect(api.post).toHaveBeenCalledTimes(1);
+    reject(new Error('Limite da conta')); await pending; fixture.detectChanges();
+    expect(page.error()).toBe('Limite da conta'); expect(page.generating()).toBe('');
+    expect(page.generationMessage()).toBe(''); expect(page.topics()).toHaveLength(3);
+    await page.generate('portugues'); expect(api.post).toHaveBeenCalledTimes(2); fixture.destroy();
+  });
+
+  it('atualiza os totais quando as questões são salvas pelo processamento', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const panel = fixture.debugElement.query(By.directive(JobsPanel)).componentInstance as JobsPanel;
+    const previous = api.get.getMockImplementation()!;
+    api.get.mockImplementation((url: string) => url === '/jobs' ? Promise.resolve([{
+      id: 'done', kind: 'GenerateQuestions', contestId: 'first', status: 'Completed',
+      attempts: 1, createdAt: '2026-11-30T12:00:00Z', error: null, result: { accepted: 5 },
+    }]) : url === '/topics?contestId=first' ? Promise.resolve(topics.map(t => ({ ...t, questionCount: 5 }))) : previous(url));
+    await panel.load(); await fixture.whenStable(); fixture.detectChanges();
+    expect(page.topics()[0].questionCount).toBe(5);
+    expect(fixture.nativeElement.querySelector('[data-topic-id="portugues"]').textContent).toContain('5 questões');
+    expect(fixture.nativeElement.textContent).toContain('Concluído'); fixture.destroy();
+  });
+
+  it('ignora temas de uma seleção antiga que terminar de carregar depois do concurso atual', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    let finish!: (value: unknown) => void;
+    api.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const old = page.refreshTopics();
+    TestBed.inject(Contests).choose('second'); await page.changeContest();
+    finish(topics); await old;
+    expect(page.topics().map(t => t.id)).toEqual(['direito']);
+    await page.generate('portugues'); expect(api.post).not.toHaveBeenCalled(); fixture.destroy();
+  });
+
+  it('não mostra confirmação da geração de outro concurso após trocar de seleção', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    let finish!: (value: unknown) => void;
+    api.post.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = page.generate('portugues');
+    TestBed.inject(Contests).choose('second'); await page.changeContest();
+    finish({ id: 'old' }); await pending;
+    expect(page.generationMessage()).toBe(''); expect(page.selectedTopics).toEqual([]);
+    expect(page.topics()[0].id).toBe('direito'); fixture.destroy();
+  });
+
+  it('mostra somente gerações do concurso atual no acompanhamento e ignora o avanço de outros concursos', async () => {
+    const fixture = TestBed.createComponent(StudyPage);
+    await fixture.whenStable(); fixture.detectChanges();
+    const panel = fixture.debugElement.query(By.directive(JobsPanel)).componentInstance as JobsPanel;
+    const job = { id: 'current', kind: 'GenerateQuestions' as const, contestId: 'first', status: 'Processing' as const,
+      attempts: 1, createdAt: '2026-11-30T12:00:00Z', error: null, result: { accepted: 0 } };
+    const jobs = [job, { ...job, id: 'other', contestId: 'second' }, { ...job, id: 'legacy', contestId: null },
+      { ...job, id: 'research', kind: 'SearchSources' as const }, { ...job, id: 'batch', kind: 'GenerateAllTopics' as const }];
+    const previous = api.get.getMockImplementation()!;
+    api.get.mockImplementation((url: string) => url === '/jobs' ? Promise.resolve(structuredClone(jobs)) : previous(url));
+    await panel.load();
+    expect(panel.visible().map(j => j.id)).toEqual(['current', 'batch']);
+    const changed = vi.fn(); panel.questionsSaved.subscribe(changed);
+    jobs[1].result = { accepted: 5 };
+    await panel.load(); expect(changed).not.toHaveBeenCalled();
+    jobs[0].result = { accepted: 1 };
+    await panel.load(); expect(changed).toHaveBeenCalledTimes(1); fixture.destroy();
+  });
+
+  it('ignora falha de início de sessão que pertence à seleção anterior', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    let fail!: (error: Error) => void;
+    api.post.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const pending = page.start();
+    TestBed.inject(Contests).choose('second'); await page.changeContest();
+    fail(new Error('Nenhuma questão no primeiro concurso')); await pending;
+    expect(page.error()).toBe(''); expect(page.session()).toBeNull(); fixture.destroy();
+  });
+
+  it.each(['unavailable', 'legacy', 'board'])('orienta a configuração e impede geração inválida (%s)', async reason => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    if (reason === 'unavailable') page.ai.set(false);
+    else if (reason === 'legacy') { TestBed.inject(Contests).choose(''); await page.changeContest(); }
+    else TestBed.inject(Contests).items.update(items => items.map(t => ({ ...t, board: '' })));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-action="generate-all"]').disabled).toBe(true);
+    await page.generate(); expect(api.post).not.toHaveBeenCalled(); fixture.destroy();
+  });
 });
 describe('Feedback da sessão de estudo', () => {
   const api = { get: vi.fn(), post: vi.fn() };

@@ -35,6 +35,76 @@ public sealed class NoticeAnalysisTests : IAsyncLifetime
     private BackgroundJob Job() => new() { UserId = "alice", Kind = JobKind.AnalyzeNotice, Status = JobStatus.Processing, Payload = JsonSerializer.Serialize(notice.Id) };
     private static ExtractedTopic Topic(string name = "Direitos fundamentais", string parent = "Direito Constitucional") => new(name, parent, 1, "Direitos fundamentais");
 
+    [Fact]
+    public async Task TwoRoleNoticeOnlyPublishesTopicsConfirmedForTheSelectedRole()
+    {
+        notice.Role = "Guarda Municipal"; notice.ResearchAfterAnalysis = false;
+        ai.Roles = ["Guarda Municipal", "Fiscal de Tributos"];
+        ai.Topics = [Topic(), Topic("Legislação tributária", "Exclusivo de Fiscal")];
+        ai.ConfirmedTopics = [0];
+        var job = Job();
+        await Workflow().Process(job, default); await db.SaveChangesAsync();
+        Assert.Equal(JobStatus.Partial, job.Status);
+        Assert.DoesNotContain(await db.Topics.ToListAsync(), t => t.Name.Contains("Fiscal") || t.Name.Contains("tributária"));
+        Assert.Single(notice.Topics);
+        Assert.Equal("Guarda Municipal", ai.ReviewContext.GetProperty("selectedRole").GetString());
+        Assert.Equal(2, ai.ReviewContext.GetProperty("candidates").GetArrayLength());
+        Assert.Contains("Direitos fundamentais", ai.ReviewContext.GetProperty("pages")[0].GetProperty("text").GetString());
+        using var result = JsonDocument.Parse(job.Result!);
+        Assert.Equal(1, result.RootElement.GetProperty("rejectedRoleTopics").GetInt32());
+    }
+
+    [Fact]
+    public async Task MultiRoleNoticeWithoutSelectionRequiresTheUserToChooseBeforeCreatingTopics()
+    {
+        notice.Role = "";
+        ai.Roles = ["Guarda Municipal", "Fiscal de Tributos"];
+        ai.Topics = [Topic()];
+        var error = await Assert.ThrowsAsync<AppException>(() => Workflow().Process(Job(), default));
+        Assert.Equal(422, error.Status); Assert.Contains("vários cargos", error.Message);
+        Assert.Empty(await db.Topics.ToListAsync());
+        Assert.Equal(JsonValueKind.Undefined, ai.ReviewContext.ValueKind);
+    }
+
+    [Fact]
+    public async Task UnknownOrAmbiguousRoleDoesNotChangeTheNoticeOrCreateTopics()
+    {
+        ai.Topics = [Topic()]; ai.RoleConfirmed = false;
+        var error = await Assert.ThrowsAsync<AppException>(() => Workflow().Process(Job(), default));
+        Assert.Equal(422, error.Status); Assert.Contains("nome completo do cargo", error.Message);
+        Assert.Equal("", notice.Title); Assert.Equal("", notice.Board);
+        Assert.Empty(await db.Topics.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("negative")][InlineData("duplicate")][InlineData("outside")][InlineData("empty")]
+    public async Task InvalidOrEmptyScopeReviewCannotPublishTopics(string kind)
+    {
+        ai.Topics = [Topic()];
+        ai.ConfirmedTopics = kind switch { "negative" => [-1], "duplicate" => [0, 0], "outside" => [1], _ => [] };
+        var error = await Assert.ThrowsAsync<AppException>(() => Workflow().Process(Job(), default));
+        Assert.Equal(422, error.Status); Assert.Empty(await db.Topics.ToListAsync());
+        Assert.Empty(notice.Topics);
+    }
+
+    [Theory]
+    [InlineData("Meu concurso 2026", "Meu concurso 2026")]
+    [InlineData("", "Edital sintético")]
+    public async Task AnalysisAndReanalysisPreserveTheChosenNameOrIdentifyAnUnnamedContest(string title, string expected)
+    {
+        notice.Title = title;
+        notice.ResearchAfterAnalysis = false;
+        ai.Topics = [Topic()];
+        await db.SaveChangesAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await Workflow().Process(Job(), default);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            Assert.Equal(expected, (await db.Notices.SingleAsync()).Title);
+        }
+    }
+
     [Theory]
     [InlineData("empty")]
     [InlineData("long-name")]
@@ -98,11 +168,21 @@ public sealed class NoticeAnalysisTests : IAsyncLifetime
         public string Model => "fixture-model";
         public IReadOnlyCollection<string> AllowedSourceDomains => [];
         public ExtractedTopic[] Topics { get; set; } = [];
+        public string[] Roles { get; set; } = ["Cargo sintético"];
+        public bool RoleConfirmed { get; set; } = true;
+        public int[]? ConfirmedTopics { get; set; }
+        public JsonElement ReviewContext { get; private set; }
         public JsonElement Schema { get; private set; }
         public Task<T> Structured<T>(string instructions, object data, object schema, CancellationToken ct, bool search = false, IReadOnlyCollection<string>? searchDomains = null)
         {
+            if (typeof(T) == typeof(NoticeScopeReview))
+            {
+                ReviewContext = JsonSerializer.SerializeToElement(data, JsonSerializerOptions.Web);
+                return Task.FromResult((T)(object)new NoticeScopeReview(RoleConfirmed,
+                    ConfirmedTopics ?? Enumerable.Range(0, Math.Min(Topics.Length, 300)).ToArray()));
+            }
             Schema = JsonSerializer.SerializeToElement(schema);
-            return Task.FromResult((T)(object)new NoticeAnalysis("Edital sintético", "Fixture", ["Cargo sintético"], Topics));
+            return Task.FromResult((T)(object)new NoticeAnalysis("Edital sintético", "Fixture", Roles, Topics));
         }
     }
 

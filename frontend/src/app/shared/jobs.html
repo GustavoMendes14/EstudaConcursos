@@ -69,8 +69,18 @@
             <article class="notice-topic job-child"><div class="job-heading"><strong>{{child.label}}</strong><span class="badge status-badge" [attr.data-status]="child.status">{{labels[child.status]}}</span></div>
               @if (child.error) { <p role="alert">{{child.error}}</p> }
               @if (child.result?.message) { <p>{{child.result?.message}}</p> }
+              <app-generation-diagnostics [result]="child.result" />
+              @if (child.result?.nextStep) { <p class="alert">{{child.result?.nextStep}}</p> }
+              @if (child.result?.sourceFailures?.length) {
+                <details class="job-error-details"><summary>Problemas ao acessar as fontes</summary>
+                  @for (failure of child.result?.sourceFailures; track $index) {
+                    <p>{{failure.host}} · {{failure.httpStatus ? 'HTTP ' + failure.httpStatus : failure.code === 'timeout' ? 'Tempo de resposta excedido' : 'Documento indisponível'}}</p>
+                  }
+                </details>
+              }
               @if (child.kind === 'SearchSources' && child.result?.imported !== undefined) {
                 <p class="child-search-result"><strong>{{child.result?.imported}} questões salvas</strong> · {{child.result?.missing ?? 0}} faltam para a meta</p>
+                @if (searchPhase(child)) { <p class="muted">{{searchPhase(child)}}</p> }
               }
               @if (child.result?.sources?.length) {
                 <details class="job-sources"><summary>Fontes localizadas · {{child.result?.sources?.length}}</summary><p class="muted">Fontes localizadas ainda precisam da verificação do enunciado e do gabarito para virar questões.</p>
@@ -100,13 +110,22 @@
         </details>
       }
       @if (job.kind === 'SearchSources' && job.result?.imported !== undefined) {
+      @if (searchPhase(job)) { <p class="job-message" role="status">{{searchPhase(job)}}</p> }
       <div class="search-metrics" aria-label="Resultado da busca">
         <div><strong>{{job.result?.imported}}</strong><span>questões salvas</span></div>
         <div><strong>{{job.result?.missing ?? 0}}</strong><span>faltam para a meta</span></div>
-        <div><strong>{{job.result?.sources?.length ?? 0}}</strong><span>fontes localizadas</span></div>
+        <div><strong>{{job.result?.requested ?? 0}}</strong><span>meta de questões</span></div>
       </div>
+      @if (job.result?.documentsRead !== undefined) { <p class="muted">{{job.result?.documentsRead}} documentos lidos · {{job.result?.extractedCandidates ?? 0}} candidatas extraídas para conferência</p> }
       }
       @if (job.result?.nextStep) { <p class="alert">{{job.result?.nextStep}}</p> }
+      @if (job.result?.sourceFailures?.length) {
+        <details class="job-error-details"><summary>Problemas ao acessar as fontes</summary>
+          @for (failure of job.result?.sourceFailures; track $index) {
+            <p>{{failure.host}} · {{failure.httpStatus ? 'HTTP ' + failure.httpStatus : failure.code === 'timeout' ? 'Tempo de resposta excedido' : 'Documento indisponível'}}</p>
+          }
+        </details>
+      }
       @if (job.error) {
       <p class="job-message">{{job.error}}</p>
       <details class="job-error-details">
@@ -137,7 +156,9 @@
       </details>
       } @if (job.result?.message) {
       <p class="job-message">{{job.result?.message}}</p>
-      } @if (job.result?.sources; as sources) { @if (sources.length) {
+      }
+      <app-generation-diagnostics [result]="job.result" />
+      @if (job.result?.sources; as sources) { @if (sources.length) {
       <details class="job-sources"><summary>Fontes localizadas · {{sources.length}}</summary>
       <p class="muted">Uma fonte localizada só vira questão no banco após a verificação do enunciado e do gabarito oficial.</p>
       @for (source of sources; track source.url) {

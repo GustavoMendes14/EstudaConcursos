@@ -91,7 +91,7 @@
   @if (q.preparedExplanation) {
   <section class="explanation" aria-label="Explicação da questão">
     <span class="eyebrow">✧ EXPLICAÇÃO DA QUESTÃO · GERADA POR IA</span>
-    <p>{{q.preparedExplanation}}</p>
+    <app-explanation-content [text]="q.preparedExplanation" />
   </section>
   }
   <div class="quiz-actions">
@@ -114,7 +114,7 @@
   } @if (q.explanation) {
   <section class="explanation">
     <span class="eyebrow">{{q.preparedExplanation ? '✧ OUTRA EXPLICAÇÃO COM IA' : '✧ EXPLICAÇÃO GERADA POR IA'}}</span>
-    <p>{{q.explanation}}</p>
+    <app-explanation-content [text]="q.explanation" />
     <small>Confira informações que dependam de legislação ou atualizações.</small>
   </section>
   } } @if (reportOpen()) {
@@ -173,32 +173,60 @@
   }
 </div>
 } } @else {
+<app-contest-picker (changed)="changeContest()" />
 <div class="study-setup">
-  <app-contest-picker (changed)="changeContest()" />
+  <div class="study-main">
   <form #form="ngForm" (ngSubmit)="start()" class="card form-card">
     <span class="eyebrow">MONTE SUA SESSÃO</span>
     <h2>O que vamos praticar hoje?</h2>
-    <p class="muted">Selecione os temas ou deixe todos para uma sessão variada.</p>
-    <div class="topic-choices">
+    <p class="muted">Todos os temas cadastrados para o concurso aparecem aqui. Gere questões para cada tema ou para todos e estude pelas respostas comentadas.</p>
+    @if (generationMessage()) {
+      <p class="alert success" role="status">{{generationMessage()}}</p>
+    }
+    <div class="section-heading study-topics-heading">
+      <h3>Temas do concurso <span class="count-chip">{{topics().length}}</span></h3>
+      <button type="button" class="text-button" [attr.aria-busy]="topicsLoading()" [disabled]="topicsLoading()" (click)="refreshTopics()">{{topicsLoading() ? 'Atualizando temas…' : 'Atualizar questões ↻'}}</button>
+    </div>
+    <label>Buscar tema
+      <input type="search" name="topicQuery" [ngModel]="topicQuery()" (ngModelChange)="topicQuery.set($event)" placeholder="Digite um assunto ou disciplina" />
+    </label>
+    <p class="muted">Marque os temas para sua sessão ou deixe todos para uma prática variada. A quantidade ao lado de cada tema indica questões salvas de todas as origens.</p>
+    @if (topicsLoading()) { <p role="status">Carregando temas e questões disponíveis…</p> }
+    <div class="topic-choices" aria-label="Temas para estudar" [attr.aria-busy]="topicsLoading()">
       <label class="topic-choice all-topics">
-        <input type="checkbox" [checked]="!selectedTopics.length" (change)="selectedTopics = []" />
+        <input type="checkbox" [checked]="!selectedTopics.length" [disabled]="busy() || !!generating()" (change)="selectedTopics = []" />
         <span>Todos os temas</span>
         <small>Aleatório</small>
       </label>
-      @for (topic of topics(); track topic.id) {
+      @for (topic of visibleTopics(); track topic.id) {
+      <div class="study-topic" [attr.data-topic-id]="topic.id">
       <label class="topic-choice">
         <input
           type="checkbox"
           [checked]="selectedTopics.includes(topic.id)"
+          [disabled]="busy() || !!generating()"
           (change)="selectTopic(topic.id)"
         />
-        <span>{{topic.name}}</span>
-        <small>{{topic.questionCount}}</small>
+        <span class="study-topic-name">{{topic.name}}
+          @if (parentName(topic)) { <span class="muted study-topic-parent">{{parentName(topic)}}</span> }
+        </span>
+        <small>{{topic.questionCount}} questões</small>
       </label>
+      <div class="study-topic-actions">
+        <button type="button" class="text-button" data-action="generate-topic"
+          [attr.aria-label]="'Gerar questões com IA para ' + topic.name"
+          [attr.aria-busy]="generating() === topic.id" [disabled]="!canGenerate() || !!generating() || busy()" (click)="generate(topic.id)">
+          {{generating() === topic.id ? 'Solicitando questões…' : '✧ Gerar ' + generationCount + ' questões com IA'}}
+        </button>
+      </div>
+      </div>
       } @empty {
       <p class="muted">
-        Você ainda não tem temas.
-        <a routerLink="/temas" class="text-link">Crie seu primeiro assunto ↗</a>
+        @if (topicQuery()) { Nenhum tema corresponde à busca. }
+        @else if (!topicsLoading()) {
+          Este concurso ainda não tem temas. Analise o edital em <a routerLink="/editais" class="text-link">Meus concursos</a>
+          ou <a routerLink="/temas" class="text-link">cadastre os temas</a>.
+        }
       </p>
       }
     </div>
@@ -220,27 +248,37 @@
         </select>
       </label>
     </div>
-    <button class="button primary full" [attr.aria-busy]="busyAction() === 'start'" [disabled]="busy() || !topics().length">
-      {{busy() ? 'Preparando sessão…' : 'Começar minha sessão →'}}
+    <button class="button primary full" data-action="start-study" [attr.aria-busy]="busyAction() === 'start'" [disabled]="busy() || !!generating() || topicsLoading() || !topics().length">
+      {{busyAction() === 'start' ? 'Preparando sessão…' : 'Começar minha sessão →'}}
     </button>
     <small class="muted">
       Se houver menos questões disponíveis, sua sessão usará a quantidade encontrada.
     </small>
   </form>
-  <aside class="study-note">
-    <span class="eyebrow">ESTUDE COM INTENÇÃO</span>
-    <h2>
-      Errar também
-      <br />
-      faz parte de
-      <br />
-      <em>aprender.</em>
-    </h2>
-    <p>
-      A cada resposta, você recebe o resultado na hora. Use as explicações para entender o
-      raciocínio e seguir em frente.
-    </p>
-    <span class="note-asterisk" aria-hidden="true">✳</span>
+  <app-jobs mode="study" (questionsSaved)="refreshTopics()" />
+  </div>
+  <aside class="card form-card study-generation" aria-label="Gerar questões com IA">
+    <span class="eyebrow">APRENDA PELAS QUESTÕES</span>
+    <h2>Prepare suas questões com IA</h2>
+    <p>Questões e explicações são geradas juntas. Após responder, você verá o raciocínio da alternativa correta e os motivos das demais, acertando ou errando.</p>
+    <label>Questões por tema
+      <select name="generationCount" [(ngModel)]="generationCount" [disabled]="!!generating()">
+        @for (n of generationCounts; track n) { <option [ngValue]="n">{{n}} por tema</option> }
+      </select>
+    </label>
+    <p class="muted generation-total">{{topics().length}} temas × {{generationCount}} questões = {{topics().length * generationCount}} questões solicitadas para todos os temas.</p>
+    <button type="button" class="button secondary full" data-action="generate-all"
+      [attr.aria-busy]="generating() === 'all'" [disabled]="!canGenerate() || !!generating() || busy()" (click)="generate()">
+      {{generating() === 'all' ? 'Solicitando questões…' : '✧ Gerar questões para todos os temas'}}
+    </button>
+    <small class="muted">A geração acontece em segundo plano. Questões repetidas são descartadas e não contam como novas. Você pode estudar as questões já salvas enquanto aguarda as próximas.</small>
+    @if (!ai()) {
+      <p class="muted">Para gerar questões e explicações, conecte a IA em <a routerLink="/ia" class="text-link">IA e ChatGPT</a>. As questões salvas continuam disponíveis.</p>
+    } @else if (!contests.id()) {
+      <p class="muted">Selecione um concurso para gerar questões dos temas do edital.</p>
+    } @else if (!contests.selected()?.board?.trim()) {
+      <p class="muted">Informe a banca em <a routerLink="/editais" class="text-link">Meus concursos → Banca e fontes oficiais</a> para gerar as questões no estilo da prova.</p>
+    }
   </aside>
 </div>
 }

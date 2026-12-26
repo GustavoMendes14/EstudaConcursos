@@ -28,6 +28,7 @@ export class NoticesPage {
   loadingSources = signal<string[]>([]);
   ai = signal(false);
   file: File | null = null;
+  title = '';
   role = '';
   constructor() {
     void this.load();
@@ -97,6 +98,7 @@ export class NoticesPage {
     try {
       const data = new FormData();
       data.append('file', this.file);
+      data.append('title', this.title);
       data.append('role', this.role);
       data.append('researchAfterAnalysis', String(this.researchAfterAnalysis));
       data.append('sourceDomains', this.sourceDomains);

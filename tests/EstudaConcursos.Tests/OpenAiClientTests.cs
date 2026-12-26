@@ -12,6 +12,18 @@ namespace EstudaConcursos.Tests;
 
 public sealed class OpenAiClientTests
 {
+    [Fact]
+    public async Task ResponsesInputUsesCompactUnicodeTextWithoutChangingPropertyNames()
+    {
+        using var handler = new ResponseHandler();
+        using var http = new HttpClient(handler);
+        var client = new OpenAiClient(http, Options.Create(new AiOptions { ApiKey = "synthetic-test-key", Model = "fixture" }));
+        await client.Structured<Dictionary<string, string>>("Fixture", new { SelectedRole = "Guarda Municipal", Topic = "Questão de legislação" },
+            AiSchema.Object(("answer", AiSchema.Text)), default);
+        var input = handler.Body.GetProperty("input").GetString()!;
+        Assert.Contains("Questão de legislação", input); Assert.Contains("SelectedRole", input);
+        Assert.DoesNotContain("\\u00", input);
+    }
     [Theory]
     [InlineData(null, "high", false)]
     [InlineData("low", "low", false)]

@@ -124,9 +124,33 @@ public sealed class ContestTests : IAsyncLifetime
         var saved = JsonSerializer.Deserialize<SearchInput>(job.Payload)!;
         Assert.Equal("VUNESP", saved.Board); Assert.Equal(first.Id, saved.ContestId);
         Assert.Equal("Banca Fixture", first.Board); Assert.Equal("example.org", first.SourceDomains);
-        Assert.Equal(["vunesp.com.br"], Search.RequireSources(first, saved.Board));
+        Assert.Equal(["vunesp.com.br", "gov.br", "jus.br", "edu.br"], Search.RequireSources(first, saved.Board));
         Assert.Equal(400, (await Assert.ThrowsAsync<AppException>(() => Workflows.RequestSearch("alice",
             new(topic.Id, "", first.Id, BoardFilter: new string('x', 151)), default))).Status);
+    }
+    [Fact]
+    public async Task InstitutionalDocumentsFromTheSelectedBoardAreImportedWithoutChangingTheContestOrItsCustomSources()
+    {
+        var topic = await Topic(first); var originals = PrepareVunespQuestions(10);
+        var candidates = originals.Select(q => q with {
+            QuestionUrl = q.QuestionUrl.Replace("vunesp.com.br", "prefeitura.sp.gov.br"),
+            AnswerUrl = q.AnswerUrl.Replace("vunesp.com.br", "prefeitura.sp.gov.br") }).ToArray();
+        for (var i = 0; i < candidates.Length; i++) {
+            reader.Documents[candidates[i].QuestionUrl] = reader.Documents[originals[i].QuestionUrl];
+            reader.Documents[candidates[i].AnswerUrl] = reader.Documents[originals[i].AnswerUrl];
+        }
+        ai.Batches.Enqueue(new([], candidates));
+        var job = await Workflows.RequestSearch("alice", new(topic.Id, "", first.Id, BoardFilter: "VUNESP"), default);
+        await Workflows.Process(job, default);
+        Assert.Equal(JobStatus.Completed, job.Status); Assert.Equal(10, await db.Questions.CountAsync());
+        Assert.All(await db.Questions.ToListAsync(), q => {
+            Assert.Equal("Fundação Vunesp", q.Board); Assert.Equal(QuestionOrigin.PreviousExam, q.Origin);
+            Assert.StartsWith("https://prefeitura.sp.gov.br/", q.SourceUrl);
+        });
+        Assert.Equal("example.org", first.SourceDomains);
+        Assert.Equal(["example.org"], Search.RequireSources(first));
+        Assert.Contains("gov.br", ai.Contexts[0].GetProperty("allowedDomains").EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain("correctIndex", JobResponse.From(job).Result!.ToJsonString());
     }
     [Fact]
     public async Task BulkResearchPreservesTheSelectedBoardAndDoesNotReuseAnActiveSearchWithAnotherFilter()
@@ -184,7 +208,7 @@ public sealed class ContestTests : IAsyncLifetime
             AnswerUrl = q.AnswerUrl.Replace("example.org", "vunesp.com.br") }).ToArray();
         for (var i = 0; i < originals.Length; i++)
         {
-            reader.Documents[questions[i].QuestionUrl] = reader.Documents[originals[i].QuestionUrl];
+            reader.Documents[questions[i].QuestionUrl] = "Fundação Vunesp " + reader.Documents[originals[i].QuestionUrl];
             reader.Documents[questions[i].AnswerUrl] = reader.Documents[originals[i].AnswerUrl];
         }
         ai.ExpectedDomain = "vunesp.com.br";
@@ -234,6 +258,132 @@ public sealed class ContestTests : IAsyncLifetime
         var job = await Workflows.RequestSearch("alice", legacyInput, default);
         var saved = JsonSerializer.Deserialize<SearchInput>(job.Payload)!;
         Assert.Equal(10, saved.Count); Assert.Equal(first.Board, saved.Board);
+    }
+    [Fact]
+    public async Task SourcesOnlySearchReadsDocumentsExtractsAndPersistsTenRealQuestionsWithPrivateAnswers()
+    {
+        var topic = await Topic(first); var candidates = PrepareDocumentQuestions(10);
+        ai.Batches.Enqueue(new([new("Prova e gabarito", candidates[0].QuestionUrl, candidates[0].AnswerUrl)], []));
+        ai.Extractions.Enqueue(new(candidates.Select(q => new GroundedExamQuestion(q, true, q.Statement)).ToArray()));
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id, Status = JobStatus.Processing };
+        db.Jobs.Add(job); await db.SaveChangesAsync(); await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Completed, job.Status); Assert.Null(job.Error); Assert.Equal(1, ai.SearchCalls); Assert.Equal(1, ai.ExtractionCalls);
+        var saved = await db.Questions.Include(q => q.Alternatives).Include(q => q.Topics).ToListAsync();
+        Assert.Equal(10, saved.Count); Assert.All(saved, q => { Assert.Equal(QuestionOrigin.PreviousExam, q.Origin);
+            Assert.Equal(candidates[0].QuestionUrl, q.SourceUrl); Assert.Equal(candidates[0].AnswerUrl, q.AnswerSourceUrl);
+            Assert.Contains(q.Topics, t => t.TopicId == topic.Id); Assert.Equal(2, q.Alternatives.Count); Assert.Equal("Quatro", q.Alternatives.Single(a => a.Id == q.CorrectAlternativeId).Text); });
+        Assert.Contains("examText", ai.ExtractionContexts[0].GetRawText()); Assert.Equal(10, JsonDocument.Parse(job.Result!).RootElement.GetProperty("imported").GetInt32());
+        Assert.DoesNotContain("correctIndex", JobResponse.From(job).Result!.ToJsonString());
+        var studies = new StudyService(new StudyRepository(db), new QuestionRepository(db), Topics, db);
+        var session = await studies.Start("alice", new([topic.Id], QuestionOrigin.PreviousExam, 10, first.Id), default);
+        Assert.Equal(10, session.Items.Count); Assert.All(session.Items, i => Assert.Null(StudyService.ItemView(i).CorrectAlternativeId));
+    }
+    [Fact]
+    public async Task ExistingLinksFromOldCheckpointAreImportedBeforeAnotherWebSearch()
+    {
+        var topic = await Topic(first); var candidates = PrepareDocumentQuestions(10);
+        var found = new FoundExamSource("Prova anterior", candidates[0].QuestionUrl, candidates[0].AnswerUrl);
+        db.ExamSources.Add(new ExamSource { UserId = "alice", TopicId = topic.Id, ContestId = first.Id,
+            Title = found.Title, Url = found.Url, AnswerUrl = found.AnswerUrl }); await db.SaveChangesAsync();
+        ai.Extractions.Enqueue(new(candidates.Select(q => new GroundedExamQuestion(q, true, q.Statement)).ToArray()));
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id,
+            Checkpoint = JsonSerializer.Serialize(new { Rounds = 3, Batch = (PreviousExamResult?)null, Processed = 0,
+                QuestionIds = Array.Empty<Guid>(), Rejected = 0, Duplicates = 0, Excluded = Array.Empty<SearchExclusion>(), Sources = new[] { found } }) };
+        await Search.Process(job, topic, first, default);
+        Assert.Equal(0, ai.SearchCalls); Assert.Equal(1, ai.ExtractionCalls); Assert.Equal(JobStatus.Completed, job.Status);
+        Assert.Equal(10, await db.Questions.CountAsync());
+    }
+    [Fact]
+    public async Task ExtractionCursorResumesWithoutCallingAiAgainOrDuplicatingSavedQuestions()
+    {
+        var topic = await Topic(first); var candidates = PrepareDocumentQuestions(10);
+        ai.Batches.Enqueue(new([new("Prova anterior", candidates[0].QuestionUrl, candidates[0].AnswerUrl)], []));
+        ai.Extractions.Enqueue(new(candidates.Select(q => new GroundedExamQuestion(q, true, q.Statement)).ToArray()));
+        var failing = new ImportUnitOfWork(db);
+        var service = new PreviousExamSearch(ai, reader, new ExamSourceRepository(db), Questions, failing);
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id, Status = JobStatus.Processing };
+        db.Jobs.Add(job); await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Process(job, topic, first, default));
+        Assert.Equal(6, await db.Questions.CountAsync()); db.ChangeTracker.Clear(); job = await db.Jobs.SingleAsync(j => j.Id == job.Id);
+        await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Completed, job.Status); Assert.Equal(10, await db.Questions.CountAsync()); Assert.Equal(1, ai.ExtractionCalls);
+        Assert.Equal(1, ai.SearchCalls);
+    }
+    [Fact]
+    public async Task LandingPageSelectsOnlyObservedDocumentLinksAndDoesNotFollowInventedUrls()
+    {
+        var topic = await Topic(first); var candidates = PrepareDocumentQuestions(10);
+        const string page = "https://example.org/contest";
+        reader.RichDocuments[page] = new(page, "Publicações: prova objetiva e gabarito definitivo.",
+            [new("Prova", candidates[0].QuestionUrl), new("Gabarito definitivo", candidates[0].AnswerUrl)]);
+        ai.Batches.Enqueue(new([new("Concurso", page, "")], []));
+        ai.Selections.Enqueue(new(candidates[0].QuestionUrl, candidates[0].AnswerUrl));
+        ai.Extractions.Enqueue(new(candidates.Select(q => new GroundedExamQuestion(q, true, q.Statement)).ToArray()));
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id };
+        await Search.Process(job, topic, first, default); Assert.Equal(JobStatus.Completed, job.Status); Assert.Equal(10, await db.Questions.CountAsync());
+        ai.Selections.Enqueue(new("https://example.org/invented.pdf", candidates[0].AnswerUrl));
+        var result = await new ExamDocumentQuestionExtractor(ai).Extract(new("Concurso", page, ""), topic.Name, first.Board, 10,
+            ["example.org"], url => reader.ReadDocument(url, ["example.org"], default), [], default);
+        Assert.Empty(result.Questions); Assert.Equal("missing_document_pair", result.Issue);
+        Assert.DoesNotContain("https://example.org/invented.pdf", reader.Requests);
+    }
+    [Fact]
+    public async Task UnrelatedInventedOrIncorrectlyAnsweredExtractionsDoNotEnterTheBankAndLinksAloneFail()
+    {
+        var topic = await Topic(first); var candidates = PrepareDocumentQuestions(4);
+        ai.Batches.Enqueue(new([new("Prova", candidates[0].QuestionUrl, candidates[0].AnswerUrl)], []));
+        ai.Extractions.Enqueue(new([new(candidates[0], false, candidates[0].Statement), new(candidates[1], true, "Trecho que não existe no documento"),
+            new(candidates[2] with { CorrectIndex = 0 }, true, candidates[2].Statement),
+            new(candidates[3] with { Statement = "Enunciado inventado que nunca aparece na prova original." }, true, "Enunciado inventado")]));
+        for (var i = 0; i < 2; i++) ai.Batches.Enqueue(new([], []));
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id, Attempts = 1 };
+        await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Failed, job.Status); Assert.Empty(await db.Questions.ToListAsync());
+        Assert.Contains("Nenhuma questão", job.Error); Assert.Equal("no_questions", JsonDocument.Parse(job.Result!).RootElement.GetProperty("phase").GetString());
+        // Explicit retry gets a new search budget while preserving the checkpoint's confirmed question IDs.
+        ai.Extractions.Enqueue(new(candidates.Select(q => new GroundedExamQuestion(q, true, q.Statement)).ToArray()));
+        for (var i = 0; i < 3; i++) ai.Batches.Enqueue(new([], []));
+        job.Attempts = 2; await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Partial, job.Status); Assert.Equal(4, await db.Questions.CountAsync());
+    }
+    [Fact]
+    public async Task BlockedSourcesAreReportedAndReadOnlyOncePerAttemptAndCanRecoverOnRetry()
+    {
+        var topic = await Topic(first); reader.BlockedStatus = 403;
+        var job = new BackgroundJob { UserId = "alice", Kind = JobKind.SearchSources, ContestId = first.Id, Attempts = 1 };
+        await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Failed, job.Status); Assert.Empty(await db.Questions.ToListAsync());
+        Assert.Contains("HTTP 403", job.Error);
+        using var result = JsonDocument.Parse(job.Result!);
+        var failure = Assert.Single(result.RootElement.GetProperty("sourceFailures").EnumerateArray());
+        Assert.Equal("example.org", failure.GetProperty("host").GetString());
+        Assert.Equal(403, failure.GetProperty("httpStatus").GetInt32());
+        Assert.Contains("importação manual", result.RootElement.GetProperty("nextStep").GetString());
+        Assert.Single(reader.Requests); Assert.Equal(0, ai.ExtractionCalls);
+        Assert.Contains(Sample.QuestionUrl, ai.Contexts[1].GetProperty("inaccessibleSources").EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain("correctIndex", JobResponse.From(job).Result!.ToJsonString());
+        reader.BlockedStatus = null; job.Attempts++;
+        await Search.Process(job, topic, first, default);
+        Assert.Equal(JobStatus.Partial, job.Status); Assert.Single(await db.Questions.ToListAsync());
+        Assert.Empty(JsonDocument.Parse(job.Result!).RootElement.GetProperty("sourceFailures").EnumerateArray());
+    }
+    private FoundExamQuestion[] PrepareDocumentQuestions(int count)
+    {
+        var questions = PrepareQuestions(count).Select(q => q with { QuestionUrl = "https://example.org/exam.pdf", AnswerUrl = "https://example.org/answers.pdf" }).ToArray();
+        reader.Documents[questions[0].QuestionUrl] = Sample.Booklet + " " + string.Join("\n", questions.Select(q => $"{q.Number}. {q.Statement} A) Três B) Quatro"));
+        reader.Documents[questions[0].AnswerUrl] = Sample.Booklet + " GABARITO DEFINITIVO " + string.Join(" ", questions.Select(q => $"{q.Number} B"));
+        return questions;
+    }
+    private sealed class ImportUnitOfWork(StudyDbContext db) : IUnitOfWork
+    {
+        public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, CancellationToken ct = default) =>
+            db.ExecuteInTransactionAsync(operation, ct);
+        public Task<int> SaveChangesAsync(CancellationToken ct = default)
+        {
+            if (db.ChangeTracker.Entries<Question>().Any(e => e.State == EntityState.Added) && db.Questions.Count() >= 6)
+                throw new InvalidOperationException("Interrupção sintética antes da sétima gravação.");
+            return db.SaveChangesAsync(ct);
+        }
     }
     [Fact]
     public async Task ResearchContinuesUntilTenDistinctVerifiedQuestionsAreSaved()
@@ -362,6 +512,20 @@ public sealed class ContestTests : IAsyncLifetime
         }
         Assert.False(PreviousExamSearch.Verified(q, "Banca Fixture", proof, answers));
     }
+    [Fact]
+    public void ConsolidatedAnswerKeysWithAmbiguousQuestionNumbersAreNotImported()
+    {
+        var answers = Answers + " Outro cargo 1 B 2 C";
+        Assert.False(PreviousExamSearch.Verified(Sample, "Banca Fixture", Proof, answers));
+    }
+    [Fact]
+    public async Task SearchWithoutContestCannotFallBackToFindingOnlyLinks()
+    {
+        var legacy = await Topics.Create("alice", new("Tema sem concurso", null, null), default);
+        var error = await Assert.ThrowsAsync<AppException>(() => Workflows.RequestSearch("alice", new(legacy.Id, "Banca Fixture"), default));
+        Assert.Equal(400, error.Status);
+        Assert.Empty(await db.Jobs.ToListAsync());
+    }
     [Theory]
     [InlineData("127.0.0.1",false)][InlineData("10.1.2.3",false)][InlineData("172.20.0.1",false)]
     [InlineData("192.168.1.1",false)][InlineData("169.254.169.254",false)][InlineData("100.64.0.1",false)]
@@ -382,7 +546,14 @@ public sealed class ContestTests : IAsyncLifetime
     private const string Answers = "Caderno Fixture 2025 GABARITO DEFINITIVO 1 B 2 A";
     private sealed class SourceReader : IPublicExamSourceReader {
         public Dictionary<string, string> Documents { get; } = [];
+        public Dictionary<string, PublicExamDocument> RichDocuments { get; } = [];
+        public List<string> Requests { get; } = [];
         public string? FailUrl { get; set; }
+        public int? BlockedStatus { get; set; }
+        public async Task<PublicExamDocument> ReadDocument(string url, IReadOnlyCollection<string> domains, CancellationToken ct)
+        { Requests.Add(url);
+          if (BlockedStatus is { } status) throw new ExamSourceAccessException("access_denied", status, "Acesso negado pela fonte.");
+          return RichDocuments.TryGetValue(url, out var rich) ? rich : new(url, await Read(url, domains, ct), []); }
         public Task<string> Read(string url, IReadOnlyCollection<string> domains, CancellationToken ct) => url == FailUrl
             ? throw new InvalidOperationException("Interrupção sintética durante a conferência.")
             : Task.FromResult(Documents.TryGetValue(url, out var document) ? document : url.Contains("answers") ? Answers : Proof);
@@ -391,6 +562,10 @@ public sealed class ContestTests : IAsyncLifetime
     {
         public bool Analysis { get; set; }
         public Queue<PreviousExamResult> Batches { get; } = new();
+        public Queue<ExtractedExamQuestions> Extractions { get; } = new();
+        public Queue<LocatedExamDocuments> Selections { get; } = new();
+        public List<JsonElement> ExtractionContexts { get; } = [];
+        public int ExtractionCalls { get; private set; }
         public List<JsonElement> Contexts { get; } = [];
         public int SearchCalls { get; private set; }
         public int? FailSearchCall { get; set; }
@@ -398,7 +573,10 @@ public sealed class ContestTests : IAsyncLifetime
         public bool Configured => true; public string Model => "fixture-model"; public IReadOnlyCollection<string> AllowedSourceDomains => [];
         public Task<T> Structured<T>(string instructions, object data, object schema, CancellationToken ct, bool search = false, IReadOnlyCollection<string>? searchDomains = null)
         {
+            if (Analysis && typeof(T) == typeof(NoticeScopeReview)) return Task.FromResult((T)(object)new NoticeScopeReview(true, [0]));
             if (Analysis) return Task.FromResult((T)(object)new NoticeAnalysis("Concurso um", "Banca Fixture", ["Cargo um"], [new("Matemática", "Básico", 1, "Matemática")]));
+            if (typeof(T) == typeof(ExtractedExamQuestions)) { Assert.False(search); ExtractionCalls++; ExtractionContexts.Add(JsonSerializer.SerializeToElement(data)); return Task.FromResult((T)(object)(Extractions.Count > 0 ? Extractions.Dequeue() : new ExtractedExamQuestions([]))); }
+            if (typeof(T) == typeof(LocatedExamDocuments)) { Assert.False(search); return Task.FromResult((T)(object)(Selections.Count > 0 ? Selections.Dequeue() : new LocatedExamDocuments("", ""))); }
             SearchCalls++; Contexts.Add(JsonSerializer.SerializeToElement(data));
             if (SearchCalls == FailSearchCall) throw new AppException(503, "Falha sintética de pesquisa.");
             Assert.True(search); Assert.Contains(ExpectedDomain, searchDomains!);

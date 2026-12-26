@@ -28,7 +28,7 @@ services:
     image: estudaconcursos-api:local
     build:
       context: ./backend
-    restart: unless-stopped
+    restart: "no"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -67,7 +67,7 @@ services:
     image: estudaconcursos-web:local
     build:
       context: ./frontend
-    restart: unless-stopped
+    restart: "no"
     ports:
       - "127.0.0.1:4200:80"
     depends_on:

@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<SimulationService>();
         services.AddScoped<ReportingService>();
         services.AddScoped<NoticeService>();
+        services.AddScoped<CalendarService>();
         services.AddScoped<JobService>();
         services.AddScoped<AiWorkflows>();
         services.AddScoped<PreviousExamSearch>();

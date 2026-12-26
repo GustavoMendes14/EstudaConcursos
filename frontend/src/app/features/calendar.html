@@ -1,0 +1,81 @@
+<div class="page-heading">
+  <div><span class="eyebrow">PLANEJE SEU PRÓXIMO PASSO</span><h1>Agenda dos concursos<span class="accent">.</span></h1><p>Inscrições, provas e prazos. Tudo no seu horizonte.</p></div>
+  <a routerLink="/editais" class="button primary">Adicionar concurso</a>
+</div>
+@if (error()) { <div class="alert error" role="alert">{{error()}} <button class="text-button" (click)="load()" [disabled]="loading()">Atualizar agenda</button></div> }
+@if (success()) { <p class="alert success" role="status">{{success()}}</p> }
+@if (visibleAnalysis().length) {
+  <section class="calendar-analysis" role="status" aria-live="polite" aria-label="Análise das datas dos editais">
+    <div class="analysis-heading"><span class="analysis-spinner" aria-hidden="true"></span><h2>Buscando as datas dos seus concursos</h2></div>
+    @for (job of visibleAnalysis(); track job.id) {
+      <div class="analysis-contest"><strong>{{jobContestName(job)}}</strong><p>{{analysisTitle(job)}}</p></div>
+    }
+    <p class="analysis-help">As datas vão aparecer automaticamente quando a análise terminar. Isso pode levar alguns minutos. Você pode continuar usando a aplicação enquanto aguarda.</p>
+  </section>
+}
+<section class="calendar-overview" aria-label="Resumo da agenda">
+  <article class="calendar-highlight"><span class="eyebrow light">SUA PRÓXIMA PROVA</span>
+    @if (nextExam(); as exam) { <h2>{{exam.contest.title}}</h2><p>{{exam.title}} · {{exam.contest.role}}</p><strong>{{exam.startsOn | date:'dd/MM/yyyy':'UTC'}} <span>{{status(exam)}}</span></strong> }
+    @else { <h2>Um plano para chegar lá.</h2><p>As datas de prova encontradas nos seus editais aparecem aqui.</p><a routerLink="/estudar" class="text-link">Enquanto isso, continue estudando →</a> }
+  </article>
+  <article class="card calendar-metric"><span>Nos próximos 7 dias</span><strong>{{nextSeven()}}</strong><small>etapas para acompanhar</small></article>
+  <article class="card calendar-metric"><span>Datas a confirmar</span><strong>{{pending()}}</strong><small>consulte os detalhes no edital</small></article>
+</section>
+<div class="calendar-workspace">
+  <section class="calendar-main">
+    <div class="card calendar-filters">
+      <label>Concurso<select [ngModel]="contestId()" (ngModelChange)="contestId.set($event); selectedDay.set('')"><option value="">Todos os meus concursos</option>@for (contest of contests(); track contest.id) { <option [value]="contest.id">{{contest.title}} · {{contest.role}}</option> }</select></label>
+      <label>Buscar etapa ou concurso<input type="search" placeholder="Ex.: inscrição, prefeitura…" [ngModel]="search()" (ngModelChange)="search.set($event)" /></label>
+      <label>Tipo<select [ngModel]="kind()" (ngModelChange)="kind.set($event)"><option value="">Todas as etapas</option>@for (item of kinds; track item[0]) { <option [value]="item[0]">{{item[1]}}</option> }</select></label>
+    </div>
+    <div class="calendar-list-heading"><div class="view-tabs" role="group" aria-label="Período das etapas">
+      <button [class.active]="period() === 'upcoming' && !selectedDay()" [attr.aria-pressed]="period() === 'upcoming' && !selectedDay()" (click)="period.set('upcoming'); selectedDay.set('')">Próximas</button>
+      <button [class.active]="period() === 'all' && !selectedDay()" [attr.aria-pressed]="period() === 'all' && !selectedDay()" (click)="period.set('all'); selectedDay.set('')">Todas</button>
+      <button [class.active]="period() === 'past' && !selectedDay()" [attr.aria-pressed]="period() === 'past' && !selectedDay()" (click)="period.set('past'); selectedDay.set('')">Encerradas</button>
+      <button [class.active]="period() === 'pending' && !selectedDay()" [attr.aria-pressed]="period() === 'pending' && !selectedDay()" (click)="period.set('pending'); selectedDay.set('')">A confirmar</button>
+    </div><span class="muted" aria-live="polite">{{visible().length}} etapas</span></div>
+    @if (selectedDay()) { <p class="calendar-selection">Etapas de {{selectedDay() | date:'dd/MM/yyyy':'UTC'}} <button class="text-button" (click)="selectedDay.set('')">Limpar seleção</button></p> }
+    @if (loading() && !contests().length) { <p class="loading" role="status">Organizando sua agenda…</p> }
+    @for (event of visible(); track event.id) {
+      <article class="card calendar-event" [class.is-urgent]="urgent(event)">
+        <div class="event-date" [class.unknown]="!event.startsOn" aria-hidden="true"><strong>{{event.startsOn ? (event.startsOn | date:'dd':'UTC') : '—'}}</strong><span>{{event.startsOn ? (event.startsOn | date:'MM / yyyy':'UTC') : 'a definir'}}</span></div>
+        <div class="event-body"><div class="event-tags"><span class="event-kind">{{labels[event.kind]}}</span><span class="event-status" [class.urgent]="urgent(event)">{{status(event)}}</span></div>
+          <h2>{{event.title}}</h2><p class="event-contest">{{event.contest.title}} <span>· {{event.contest.role || 'Todos os cargos informados'}}</span></p>
+          <p class="event-range">@if (event.startsOn) { {{event.startsOn | date:'dd/MM/yyyy':'UTC'}} @if (event.endsOn) { até {{event.endsOn | date:'dd/MM/yyyy':'UTC'}} } } @else { Data ainda não confirmada }</p>
+          @if (event.notes) { <p class="event-notes">{{event.notes}}</p> }
+          <div class="event-actions"><span class="source-label">{{event.source === 'Ai' ? 'Extraída por IA · confira no edital' : 'Ajustada por você'}}</span><button class="text-button" (click)="edit(event.contest, event)">Editar etapa</button></div>
+          @if (event.page) { <details class="event-evidence"><summary>Conferir fonte · página {{event.page}}</summary><blockquote>{{event.evidence}}</blockquote><a class="text-link" [href]="'/api/notices/' + event.contest.id + '/file#page=' + event.page" target="_blank" rel="noopener">Abrir PDF original ↗</a></details> }
+        </div>
+      </article>
+    } @empty {
+      @if (!loading() && !error()) { <div class="card empty-state"><span class="eyebrow">ESPAÇO PARA SE PLANEJAR</span><h2>{{contests().length ? 'Nenhuma etapa neste filtro.' : 'Sua agenda começa com um edital.'}}</h2><p>{{contests().length ? 'Mude os filtros, adicione uma etapa ou peça a leitura de um edital já enviado.' : 'Ao enviar o PDF, a IA procura as datas e organiza as etapas automaticamente.'}}</p><a routerLink="/editais" class="button secondary">Ver meus concursos</a></div> }
+    }
+  </section>
+  <aside class="calendar-aside">
+    <section class="card mini-calendar"><div class="section-heading"><h2>{{month() | date:'MM / yyyy'}}</h2><div><button class="calendar-arrow" aria-label="Mês anterior" (click)="moveMonth(-1)">‹</button><button class="calendar-arrow" aria-label="Próximo mês" (click)="moveMonth(1)">›</button></div></div>
+      <div class="month-grid"><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span><span>Dom</span>
+      @for (day of days(); track $index) { @if (day.number) { <button [class.today]="day.key === today()" [class.selected]="day.key === selectedDay()" [class.has-events]="day.count" [attr.aria-label]="day.key + ': ' + day.count + ' etapas'" [attr.aria-pressed]="day.key === selectedDay()" (click)="selectedDay.set(selectedDay() === day.key ? '' : day.key)">{{day.number}}</button> } @else { <span></span> } }
+      </div><div class="month-footer"><span>● Dias com etapas</span><button class="text-button" (click)="resetDay()">Voltar a hoje</button></div>
+    </section>
+    <section class="card calendar-contests"><div class="section-heading"><h2>Seus editais</h2><button class="text-button" (click)="load()" [disabled]="loading()" [attr.aria-busy]="loading()">Atualizar</button></div>
+      <p class="muted">Para PDFs já enviados, solicite a leitura das datas. Alterações manuais são preservadas.</p>
+      @for (contest of contests(); track contest.id) {
+        <article><h3>{{contest.title}}</h3><p>{{contest.role}}</p>
+          @if (activeJob(contest.id); as task) {
+            <p class="contest-analysis-status"><span class="analysis-spinner" aria-hidden="true"></span>{{analysisTitle(task)}}</p>
+          } @else { <small>{{contest.extractedAt ? 'Cronograma lido · confira as datas' : 'Cronograma ainda não lido'}} · {{contest.events.length}} etapas</small> }
+          @if (contest.rejected) { <p class="calendar-warning">{{contest.rejected}} informações precisam de conferência no edital.</p> }
+          <div class="event-actions"><button class="text-button" [disabled]="!!busy() || !!activeJob(contest.id)" [attr.aria-busy]="busy() === contest.id" (click)="extract(contest)">{{busy() === contest.id ? 'Agendando…' : activeJob(contest.id)?.status === 'Processing' ? 'IA analisando o edital…' : activeJob(contest.id) ? 'Aguardando análise…' : 'Ler datas com IA'}}</button><button class="text-button" (click)="edit(contest)">Adicionar etapa</button></div>
+        </article>
+      }
+    </section>
+    <p class="calendar-disclaimer">As datas refletem o PDF enviado. Retificações e comunicados posteriores devem ser conferidos na publicação oficial.</p>
+  </aside>
+</div>
+@if (editor(); as contest) {
+  <section class="card calendar-editor" aria-labelledby="calendar-editor-title">
+    <div class="section-heading"><div><span class="eyebrow">{{contest.title}}</span><h2 id="calendar-editor-title" tabindex="-1">{{editingId ? 'Editar etapa' : 'Adicionar etapa'}}</h2></div><button class="text-button" (click)="editor.set(null)" [disabled]="busy() === 'save'">Fechar edição</button></div>
+    <form #form="ngForm" (ngSubmit)="save()"><div class="form-grid"><label>Nome da etapa<input name="eventTitle" required maxlength="160" [(ngModel)]="draft.title" /></label><label>Tipo<select name="eventKind" [(ngModel)]="draft.kind">@for (item of kinds; track item[0]) { <option [value]="item[0]">{{item[1]}}</option> }</select></label><label>Data inicial<input name="startsOn" type="date" [(ngModel)]="draft.startsOn" /></label><label>Data final <span class="optional">opcional</span><input name="endsOn" type="date" [min]="draft.startsOn || ''" [(ngModel)]="draft.endsOn" /></label></div><label>Observações<textarea name="notes" rows="2" maxlength="1000" [(ngModel)]="draft.notes" placeholder="Horário, local ou alguma informação para lembrar"></textarea></label><p class="muted">Deixe as datas em branco se a etapa ainda não tiver data definida.</p>@if (error()) { <p class="alert error" role="alert">{{error()}}</p> }<button class="button primary" [disabled]="form.invalid || !!busy()" [attr.aria-busy]="busy() === 'save'">{{busy() === 'save' ? 'Salvando…' : 'Salvar etapa'}}</button></form>
+  </section>
+}
+<app-jobs mode="calendar" (questionsSaved)="load()" (jobsUpdated)="receiveJobs($event)" />

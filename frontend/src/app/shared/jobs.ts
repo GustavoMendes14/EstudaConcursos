@@ -1,15 +1,18 @@
-import { Component, computed, effect, inject, input, OnDestroy, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, OnDestroy, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Api, message } from '../core/api';
 import { Job } from '../core/models';
 import { Contests } from '../core/contests';
-@Component({ selector: 'app-jobs', imports: [DatePipe], templateUrl: './jobs.html' })
+import { GenerationDiagnostics } from './generation-diagnostics';
+@Component({ selector: 'app-jobs', imports: [DatePipe, GenerationDiagnostics], templateUrl: './jobs.html' })
 export class JobsPanel implements OnDestroy {
   private api = inject(Api);
   private contests = inject(Contests);
   children = signal<Record<string, Job[]>>({});
-  mode = input<'questions' | 'notices' | 'simulations' | 'guides'>('questions');
+  mode = input<'questions' | 'notices' | 'simulations' | 'guides' | 'study' | 'calendar'>('questions');
   jobs = signal<Job[]>([]);
+  questionsSaved = output<void>();
+  jobsUpdated = output<Job[]>();
   error = signal('');
   notice = signal('');
   busyId = signal('');
@@ -18,10 +21,12 @@ export class JobsPanel implements OnDestroy {
   loadingChildren = signal<string[]>([]);
   visible = computed(() =>
     this.jobs().filter((j) =>
-      (!this.contests.id() || !j.contestId || j.contestId === this.contests.id()) &&
-      (this.mode() === 'guides' ? ['GenerateTopicGuide', 'GenerateTopicGuides'].includes(j.kind) : this.mode() === 'simulations' ? ['AnalyzeSimulation','GenerateSimulation','PrepareSimulation'].includes(j.kind) :
-        this.mode() === 'notices' ? ['AnalyzeNotice','ResearchContest'].includes(j.kind) :
-        !['AnalyzeNotice','AnalyzeSimulation','GenerateSimulation','PrepareSimulation','GenerateTopicGuide','GenerateTopicGuides'].includes(j.kind)),
+      (this.mode() === 'calendar' ? true : this.mode() === 'study' ? (j.contestId ?? '') === this.contests.id() :
+        !this.contests.id() || !j.contestId || j.contestId === this.contests.id()) &&
+      (this.mode() === 'calendar' ? ['AnalyzeNotice', 'ExtractNoticeDates'].includes(j.kind) : this.mode() === 'study' ? ['GenerateQuestions', 'GenerateAllTopics'].includes(j.kind) :
+        this.mode() === 'guides' ? ['GenerateTopicGuide', 'GenerateTopicGuides'].includes(j.kind) : this.mode() === 'simulations' ? ['AnalyzeSimulation','GenerateSimulation','PrepareSimulation'].includes(j.kind) :
+        this.mode() === 'notices' ? ['AnalyzeNotice','ResearchContest','ExtractNoticeDates'].includes(j.kind) :
+        !['AnalyzeNotice','AnalyzeSimulation','GenerateSimulation','PrepareSimulation','GenerateTopicGuide','GenerateTopicGuides','ExtractNoticeDates'].includes(j.kind)),
     ),
   );
   labels: Record<Job['status'], string> = {
@@ -35,6 +40,7 @@ export class JobsPanel implements OnDestroy {
   };
   kinds: Record<Job['kind'], string> = {
     AnalyzeNotice: 'Análise de edital',
+    ExtractNoticeDates: 'Leitura das datas do edital',
     GenerateQuestions: 'Geração de questões',
     SearchSources: 'Busca de questões por tema',
     GenerateAllTopics: 'Geração para todos os temas',
@@ -56,6 +62,12 @@ export class JobsPanel implements OnDestroy {
   canRetry(job: Job): boolean { return !['Paused', 'Cancelled'].includes(job.status) &&
     (job.status === 'Failed' || (this.isBatch(job) && (job.result?.failed ?? 0) > 0)); }
   isSearch(job: Job): boolean { return ['SearchSources', 'ResearchContest'].includes(job.kind); }
+  searchPhase(job: Job): string {
+    const phases: Record<string, string> = { searching_questions: 'Localizando questões anteriores',
+      extracting_questions: 'Lendo documentos e extraindo questões do tema', verifying_questions: 'Conferindo enunciados e gabaritos oficiais',
+      completed: 'Questões salvas no banco', partial: 'Importação parcial de questões', no_questions: 'Nenhuma questão importada' };
+    return phases[job.result?.phase ?? ''] ?? '';
+  }
   canPause(job: Job): boolean { return this.isSearch(job) && ['Queued', 'Processing'].includes(job.status); }
   canResume(job: Job, parent?: Job): boolean { return this.isSearch(job) && job.status === 'Paused' &&
     parent?.status !== 'Paused' && parent?.status !== 'Cancelled'; }
@@ -83,7 +95,18 @@ export class JobsPanel implements OnDestroy {
     if (manual && this.updating()) return;
     if (manual) this.updating.set(true);
     try {
-      this.jobs.set(await this.api.get<Job[]>('/jobs'));
+      const next = await this.api.get<Job[]>('/jobs');
+      const previous = new Map(this.jobs().map(j => [j.id, j]));
+      const saved = (j?: Job): number => (j?.result?.imported ?? 0) + (j?.result?.accepted ?? 0) + (j?.result?.completed ?? 0);
+      const changed = (this.mode() === 'questions' || this.mode() === 'study') && next.some(j =>
+        (this.mode() === 'study' ? ['GenerateQuestions', 'GenerateAllTopics'] :
+          ['SearchSources', 'ResearchContest', 'GenerateQuestions', 'GenerateAllTopics']).includes(j.kind) &&
+        (this.mode() !== 'study' || j.contestId === this.contests.id()) && saved(j) > saved(previous.get(j.id)));
+      const datesChanged = this.mode() === 'calendar' && next.some(j => ['AnalyzeNotice', 'ExtractNoticeDates'].includes(j.kind) &&
+        ['Completed', 'Partial', 'Failed'].includes(j.status) && previous.get(j.id)?.status !== j.status);
+      this.jobs.set(next);
+      this.jobsUpdated.emit(next);
+      if (changed || datesChanged) this.questionsSaved.emit();
       for (const id of Object.keys(this.children())) await this.loadChildren(id);
       this.error.set('');
     } catch (e) {

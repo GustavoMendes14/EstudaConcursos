@@ -15,6 +15,74 @@ const failedJob = (): Job => ({
 });
 
 describe('Diagnóstico dos processamentos', () => {
+  it('compartilha o estado recebido para mostrar o andamento da análise na agenda', async () => {
+    const job: Job = { ...failedJob(), kind: 'ExtractNoticeDates', status: 'Processing', error: null };
+    const api = { get: vi.fn().mockResolvedValue([job]) };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: api }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel); fixture.componentRef.setInput('mode', 'calendar');
+    fixture.detectChanges(); await fixture.whenStable();
+    const updated = vi.spyOn(fixture.componentInstance.jobsUpdated, 'emit');
+    await fixture.componentInstance.load(); expect(updated).toHaveBeenCalledWith([job]);
+    api.get.mockResolvedValue([{ ...job, status: 'Completed' }]);
+    await fixture.componentInstance.load(); expect(updated).toHaveBeenLastCalledWith([{ ...job, status: 'Completed' }]); fixture.destroy();
+  });
+  it('atualiza a agenda ao terminar a leitura de datas sem depender do concurso selecionado', async () => {
+    const job: Job = { ...failedJob(), kind: 'ExtractNoticeDates', status: 'Processing', contestId: 'another', error: null, result: null };
+    const api = { get: vi.fn().mockResolvedValue([job]) };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: api }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel); fixture.componentRef.setInput('mode', 'calendar');
+    fixture.detectChanges(); await fixture.whenStable();
+    const changed = vi.spyOn(fixture.componentInstance.questionsSaved, 'emit');
+    api.get.mockResolvedValue([{ ...job, status: 'Completed' }]);
+    await fixture.componentInstance.load(); fixture.detectChanges();
+    expect(changed).toHaveBeenCalledTimes(1); expect(fixture.nativeElement.textContent).toContain('Leitura das datas do edital');
+    await fixture.componentInstance.load(); expect(changed).toHaveBeenCalledTimes(1); fixture.destroy();
+  });
+  it('mostra motivos da revisão tanto na tarefa individual quanto nos detalhes de um lote', async () => {
+    const result = { accepted: 1, rejected: 2, rejectionReasons: [
+      { code: 'incorrect_answer', message: 'Gabarito divergente da resolução independente.', count: 2 }],
+      performance: { generationCalls: 1, reviewCalls: 1, generationMilliseconds: 500, reviewMilliseconds: 500,
+        generationInputCharacters: 1000, reviewInputCharacters: 2000 } };
+    const single: Job = { ...failedJob(), id: 'single', kind: 'GenerateQuestions', status: 'Partial', error: null, result };
+    const parent: Job = { ...failedJob(), id: 'batch', kind: 'GenerateAllTopics', status: 'Partial', error: null, result: { total: 1, processed: 1 } };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: {
+      get: vi.fn().mockResolvedValue([single, parent]),
+    } }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel); fixture.detectChanges(); await fixture.whenStable();
+    fixture.componentInstance.children.set({ batch: [{ ...single, id: 'child', label: 'Tema do concurso' }] }); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('app-generation-diagnostics details')).toHaveLength(2);
+    expect(root.textContent).toContain('Gabarito divergente');
+    expect(root.textContent).toContain('Chamadas de revisão em bloco'); fixture.destroy();
+  });
+  it('mostra o bloqueio HTTP da fonte e a orientação de recuperação no tema de um lote', async () => {
+    const child: Job = { ...failedJob(), id: 'blocked-topic', kind: 'SearchSources', error: 'A fonte recusou o acesso (HTTP 403).',
+      result: { imported: 0, sourceFailures: [{ host: 'example.org', code: 'access_denied', httpStatus: 403 }],
+        nextStep: 'Consulte as fontes e utilize a importação manual.' } };
+    const parent: Job = { ...failedJob(), kind: 'ResearchContest', result: { total: 1, failed: 1 } };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: {
+      get: vi.fn().mockResolvedValue([parent]),
+    } }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel); fixture.detectChanges(); await fixture.whenStable();
+    fixture.componentInstance.children.set({ [parent.id]: [child] }); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('example.org · HTTP 403');
+    expect(root.textContent).toContain('Consulte as fontes e utilize a importação manual.');
+    expect(root.textContent).toContain('Problemas ao acessar as fontes');
+    fixture.destroy();
+  });
+  it('informa a extração e avisa o banco quando novas questões são persistidas, sem confundir fontes com salvamento', async () => {
+    const job: Job = { ...failedJob(), kind: 'SearchSources', status: 'Processing', error: null,
+      result: { imported: 0, requested: 10, missing: 10, phase: 'extracting_questions', documentsRead: 2, extractedCandidates: 0 } };
+    const api = { get: vi.fn().mockResolvedValue([job]) };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: api }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel), changed = vi.fn(); fixture.componentInstance.questionsSaved.subscribe(changed);
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Lendo documentos e extraindo questões do tema'); expect(changed).not.toHaveBeenCalled();
+    api.get.mockResolvedValue([{ ...job, result: { ...job.result, imported: 3, missing: 7, phase: 'verifying_questions' } }]);
+    await fixture.componentInstance.load(); expect(changed).toHaveBeenCalledTimes(1);
+    await fixture.componentInstance.load(); expect(changed).toHaveBeenCalledTimes(1); fixture.destroy();
+  });
   it('separa fontes localizadas de questões verificadas e mantém os links recolhidos', async () => {
     const job: Job = { ...failedJob(), kind: 'SearchSources', status: 'Partial', error: null,
       result: { imported: 0, requested: 10, missing: 10, sources: [{ title: 'Fonte fixture', url: 'https://example.test', description: 'Documento' }] } };
@@ -22,7 +90,7 @@ describe('Diagnóstico dos processamentos', () => {
     const fixture = TestBed.createComponent(JobsPanel); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector('.search-metrics')?.textContent).toContain('0questões salvas');
-    expect(root.querySelector('.search-metrics')?.textContent).toContain('1fontes localizadas');
+    expect(root.querySelector('.search-metrics')?.textContent).toContain('10meta de questões');
     expect(root.querySelector<HTMLDetailsElement>('.job-sources')?.open).toBe(false); fixture.destroy();
   });
   it.each(['SearchSources', 'ResearchContest'] as const)('pausa, retoma e cancela %s após confirmação do servidor', async (kind) => {

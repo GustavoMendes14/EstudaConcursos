@@ -25,6 +25,19 @@ describe('Questões por concurso', () => {
     expect(api.post).toHaveBeenCalledWith('/questions/generate', expect.objectContaining({ contestId: 'one', allTopics: true, count: 2 }));
     fixture.destroy();
   });
+  it.each([false, true])('oferece vinte questões no banco para um tema ou todos (%s)', async allTopics => {
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); page.select('generate'); page.allTopics = allTopics; page.topicId = allTopics ? '' : 't1';
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const quantity = root.querySelector<HTMLSelectElement>('[name="count"]')!;
+    expect(quantity.options).toHaveLength(20);
+    quantity.value = quantity.options[19].value; quantity.dispatchEvent(new Event('change'));
+    await fixture.whenStable(); fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('form button.primary')!.click(); await fixture.whenStable();
+    expect(api.post).toHaveBeenCalledWith('/questions/generate', expect.objectContaining({ count: 20, allTopics, contestId: 'one' }));
+    fixture.destroy();
+  });
   it('trocar de concurso limpa o tema anterior e busca somente as questões do escolhido', async () => {
     const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
     await fixture.whenStable(); page.topicId = 't1'; page.allTopics = true; page.researchBoard = 'VUNESP';

@@ -50,6 +50,17 @@ public sealed class JobService(IJobRepository repository, IUnitOfWork unitOfWork
                     if (saved is not null && (!ExamBoardRules.Matches(saved.Board, requested.Board) || saved.Count != requested.Count))
                         throw new AppException(409, "Já existe uma busca por tema para este concurso com outra banca ou quantidade. Aguarde a conclusão antes de iniciar a nova busca.");
                 }
+                if (kind == JobKind.GenerateAllTopics && payload is GenerateInput generation)
+                {
+                    var saved = JsonSerializer.Deserialize<GenerateInput>(existing.Payload);
+                    if (saved is null)
+                    {
+                        var child = (await repository.ChildrenAsync(userId, existing.Id, ct)).FirstOrDefault();
+                        if (child is not null) saved = JsonSerializer.Deserialize<GenerateInput>(child.Payload);
+                    }
+                    if (saved is not null && saved.Count != generation.Count)
+                        throw new AppException(409, "Já existe uma geração para este concurso com outra quantidade por tema. Aguarde sua conclusão antes de iniciar outro lote.");
+                }
                 return existing;
             }
         }

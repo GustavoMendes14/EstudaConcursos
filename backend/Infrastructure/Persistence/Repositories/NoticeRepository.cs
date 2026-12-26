@@ -6,6 +6,8 @@ namespace EstudaConcursos.Infrastructure;
 
 public sealed class NoticeRepository(StudyDbContext db) : INoticeRepository
 {
+    public async Task<IReadOnlyList<ExamNotice>> CalendarAsync(string userId, CancellationToken ct) =>
+        await db.Notices.AsNoTracking().Where(x => x.UserId == userId).OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
     public Task<ExamNotice?> FindAsync(string userId, Guid id, CancellationToken ct) =>
         db.Notices.Include(x => x.Topics).SingleOrDefaultAsync(x => x.UserId == userId && x.Id == id, ct);
     public Task<ExamNotice?> FindDuplicateAsync(string userId, string hash, string role, CancellationToken ct) =>

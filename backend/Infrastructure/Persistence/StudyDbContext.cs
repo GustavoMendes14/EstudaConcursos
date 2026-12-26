@@ -8,6 +8,13 @@ namespace EstudaConcursos.Infrastructure;
 
 public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options) : IdentityDbContext<User>(options), IUnitOfWork
 {
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, CancellationToken cancellationToken = default)
+    {
+        if (Database.CurrentTransaction is not null) { await operation(cancellationToken); return; }
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        await operation(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         // A completion must invalidate snapshots loaded by a concurrent pause/cancel request.
@@ -74,6 +81,7 @@ public sealed class StudyDbContext(DbContextOptions<StudyDbContext> options) : I
         });
         b.Entity<ExamNotice>(e =>
         {
+            e.Property(x => x.CalendarJson).HasDefaultValue("{}").IsConcurrencyToken();
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.UserId, x.Sha256, x.Role }).IsUnique();
             e.HasMany(x => x.Topics).WithOne().HasForeignKey(x => x.ExamNoticeId);

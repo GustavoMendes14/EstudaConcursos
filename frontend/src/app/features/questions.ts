@@ -26,6 +26,7 @@ export class QuestionsPage {
   topicId = '';
   board = '';
   count = 5;
+  readonly generationCounts = Array.from({ length: 20 }, (_, i) => i + 1);
   researchCount = 10;
   researchBoard = '';
   statement = '';

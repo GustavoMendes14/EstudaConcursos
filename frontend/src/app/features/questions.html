@@ -234,13 +234,13 @@
   <label>
     {{allTopics ? 'Quantidade de questões por tema' : 'Quantidade de questões'}}
     <select name="count" [(ngModel)]="count">
-      @for (n of [1,2,3,4,5]; track n) {
+      @for (n of generationCounts; track n) {
       <option [ngValue]="n">{{n}} {{n === 1 ? 'questão' : 'questões'}}</option>
       }
     </select>
   </label>
   <p class="muted">
-    As questões serão identificadas como geradas por IA e passarão por verificações automáticas.
+    As questões serão identificadas como geradas por IA e passarão por verificações automáticas. Questões repetidas são descartadas e não contam como novas.
     Você poderá reportar qualquer inconsistência.
   </p>
   } @else {
@@ -260,8 +260,9 @@
     <div><strong>{{allTopics ? topics().length : 1}}</strong><span>{{allTopics ? 'temas do concurso' : 'tema selecionado'}}</span></div>
     <div><strong>{{allTopics ? topics().length * researchCount : researchCount}}</strong><span>questões como meta</span></div>
   </aside>
-  <div class="origin-note"><app-origin-badge origin="PreviousExam" /><p>Somente questões de provas anteriores com enunciado e gabarito oficial verificados entram no banco. A IA auxilia na pesquisa.</p></div>
+  <div class="origin-note"><app-origin-badge origin="PreviousExam" /><p>Buscamos questões reais do tema, lemos os documentos e salvamos no banco as questões com enunciado, alternativas e gabarito oficial verificados. A IA auxilia na localização e na extração.</p></div>
   <p class="muted">A meta depende das fontes disponíveis. O andamento mostra as questões salvas e quantas ainda faltam, sem contar repetições.</p>
+  <p class="muted">As fontes padrão incluem publicações da banca e dos órgãos públicos. Se o concurso tiver uma lista personalizada, confira os domínios permitidos em Meus concursos → Banca e fontes oficiais.</p>
   }
   <button
     class="button primary"
@@ -273,4 +274,4 @@
   </button>
 </form>
 }
-<app-jobs mode="questions" />
+<app-jobs mode="questions" (questionsSaved)="load(questions()?.page ?? 1)" />

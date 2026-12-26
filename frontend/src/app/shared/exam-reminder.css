@@ -1,0 +1,18 @@
+:host { display:block; }
+.exam-reminders { margin:24px 36px 0; padding:20px 24px; border:1px solid #e5d1a5; background:#fffaf0; border-radius:14px; color:#614c26; }
+.reminder-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.reminder-label { font-size:10px; font-weight:750; letter-spacing:1.5px; color:#8b661f; }
+.reminder-heading .text-link { color:#785819; }
+.exam-reminder { display:flex; align-items:center; gap:18px; padding:15px 0; border-top:1px solid #ecdfc4; }
+.reminder-count { flex:0 0 84px; display:flex; flex-direction:column; justify-content:center; text-align:center; border-radius:10px; min-height:64px; padding:10px 6px; background:#f5e8c9; color:#6b4b14; }
+.reminder-count strong { font-size:18px; letter-spacing:-.5px; }
+.reminder-count span { font-size:10px; margin-top:2px; }
+.exam-today .reminder-count { background:#7b4924; color:white; }
+.reminder-content { min-width:0; overflow-wrap:anywhere; }
+.reminder-content h2 { font-size:16px; line-height:1.4; margin:0 0 5px; color:#63491c; letter-spacing:-.2px; }
+.reminder-content p { font-size:12px; line-height:1.6; margin:0 0 3px; }
+.reminder-content small { color:#786b52; font-size:11px; }
+.reminder-footnote,.reminder-more { font-size:11px; line-height:1.6; margin:8px 0 0; color:#7b6b4d; }
+@media(min-width:1600px) { .exam-reminders { max-width:1528px; margin-inline:auto; } }
+@media(max-width:1150px) { .exam-reminders { margin:22px 24px 0; padding:18px 20px; } }
+@media(max-width:650px) { .exam-reminders { margin:18px 18px 0; padding:16px; } .exam-reminder { gap:12px; align-items:flex-start; } .reminder-count { flex-basis:70px; } .reminder-count strong { font-size:16px; } .reminder-content h2 { font-size:14px; } .reminder-label { font-size:9px; letter-spacing:1px; } .reminder-heading .text-link { font-size:11px; } }
