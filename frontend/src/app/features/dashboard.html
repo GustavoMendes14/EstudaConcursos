@@ -88,6 +88,86 @@
     <small>Concursos anteriores e IA</small>
   </article>
 </section>
+<section class="card review-today-card" aria-label="Sua revisão de hoje">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">ESTUDO DIRECIONADO</span>
+      <h2>Sua revisão de hoje</h2>
+    </div>
+    <a routerLink="/historico" class="text-link">Ver desempenho completo ↗</a>
+  </div>
+  <div class="review-today-grid">
+    <a
+      class="review-shortcut"
+      data-action="review-spaced"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ mode: 'SpacedReview', origin: 'all' }"
+    >
+      <span class="review-shortcut-head">
+        <strong>Revisão espaçada</strong>
+        <span class="count-chip">{{d.dueForReviewCount ?? 0}}</span>
+      </span>
+      <small>Questões vencidas para reforçar hoje →</small>
+    </a>
+    <a
+      class="review-shortcut"
+      data-action="review-wrong"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ mode: 'WrongAnswers', origin: 'all' }"
+    >
+      <span class="review-shortcut-head">
+        <strong>Caderno de erros</strong>
+        <span class="count-chip">{{d.wrongNotebookCount ?? 0}}</span>
+      </span>
+      <small>Questões cuja última tentativa foi erro →</small>
+    </a>
+    <a
+      class="review-shortcut"
+      data-action="review-unanswered"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ mode: 'Unanswered', origin: 'all' }"
+    >
+      <span class="review-shortcut-head">
+        <strong>Questões inéditas</strong>
+        <span class="count-chip">{{d.unansweredCount ?? 0}}</span>
+      </span>
+      <small>Ainda não respondidas neste concurso →</small>
+    </a>
+  </div>
+</section>
+@if (d.weakestTopics?.length) {
+<section class="card weakest-topics-card" aria-label="Pontos fracos do concurso">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">ONDE FOCAR AGORA</span>
+      <h2>Pontos fracos do concurso</h2>
+    </div>
+    <a routerLink="/historico" class="text-link">Mapa completo ↗</a>
+  </div>
+  <div class="weak-topic-list">
+    @for (t of d.weakestTopics; track t.topicId) {
+    <a
+      class="weak-topic-row"
+      [attr.data-weak-topic]="t.topicId"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ topicId: t.topicId, mode: 'Random', origin: 'all' }"
+    >
+      <div class="weak-topic-name">
+        <strong>{{t.topicName}}</strong>
+        @if (t.parentTopicName) {
+        <small class="muted">{{t.parentTopicName}}</small>
+        }
+      </div>
+      <div class="weak-topic-score">
+        <strong>{{t.accuracy}}%</strong>
+        <small>{{t.correct}}/{{t.answered}} acertos</small>
+      </div>
+      <span>Praticar →</span>
+    </a>
+    }
+  </div>
+</section>
+}
 <div class="dashboard-bottom">
   <section class="card">
     <div class="section-heading">

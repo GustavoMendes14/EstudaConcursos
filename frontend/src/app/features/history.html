@@ -5,11 +5,213 @@
       Meu desempenho
       <span class="accent">.</span>
     </h1>
-    <p>Revisite suas sessões e acompanhe sua evolução.</p>
+    <p>Acompanhe seus pontos fracos por tema, sua evolução no período e o histórico de sessões.</p>
   </div>
   <a routerLink="/estudar" class="button primary">Nova sessão →</a>
 </div>
-<app-contest-picker (changed)="load()" />
+<app-contest-picker (changed)="changeContest()" />
+
+<section class="card performance-filters" aria-label="Filtros de desempenho" [attr.aria-busy]="performanceLoading()">
+  <div class="filter-group">
+    <span class="filter-label">Período</span>
+    <div class="tab-buttons" role="group" aria-label="Período de análise">
+      @for (p of periods; track p.value) {
+      <button
+        type="button"
+        [class.selected]="period() === p.value"
+        [disabled]="performanceLoading()"
+        (click)="setPeriod(p.value)"
+      >
+        {{p.label}}
+      </button>
+      }
+    </div>
+  </div>
+  <div class="filter-group">
+    <span class="filter-label">Origem</span>
+    <div class="tab-buttons" role="group" aria-label="Origem das questões">
+      @for (o of origins; track o.value) {
+      <button
+        type="button"
+        [class.selected]="origin() === o.value"
+        [disabled]="performanceLoading()"
+        (click)="setOrigin(o.value)"
+      >
+        {{o.label}}
+      </button>
+      }
+    </div>
+  </div>
+</section>
+
+@if (performanceError()) {
+<div class="alert error" role="alert">
+  {{performanceError()}}
+  <button class="text-button" [disabled]="performanceLoading()" [attr.aria-busy]="performanceLoading()" (click)="loadPerformance()">
+    {{performanceLoading() ? 'Atualizando…' : 'Tentar novamente'}}
+  </button>
+</div>
+}
+
+@if (performance(); as report) {
+<section class="stats-grid performance-kpis" aria-label="Resumo do período">
+  <article class="stat-card">
+    <span class="stat-label">Respondidas no período</span>
+    <strong>{{report.summary.answered}}</strong>
+    <small>{{report.summary.correct}} acertos · {{report.summary.wrong}} erros</small>
+  </article>
+  <article class="stat-card">
+    <span class="stat-label">Taxa de acerto</span>
+    <strong>{{report.summary.accuracy}}<span>%</span></strong>
+    <small>Somente sessões de treino</small>
+  </article>
+  <article class="stat-card actionable-card">
+    <span class="stat-label">Revisão espaçada</span>
+    <strong>{{report.summary.dueForReviewCount}}</strong>
+    <small>Questões vencidas agora</small>
+    <a
+      class="text-link"
+      data-action="shortcut-spaced"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ mode: 'SpacedReview', origin: origin() }"
+    >
+      Revisar vencidas ({{report.summary.dueForReviewCount}}) →
+    </a>
+  </article>
+  <article class="stat-card actionable-card">
+    <span class="stat-label">Caderno de erros</span>
+    <strong>{{report.summary.wrongNotebookCount}}</strong>
+    <small>Erros pendentes no concurso</small>
+    <a
+      class="text-link"
+      data-action="shortcut-wrong"
+      [routerLink]="['/estudar']"
+      [queryParams]="{ mode: 'WrongAnswers', origin: origin() }"
+    >
+      Atacar erros ({{report.summary.wrongNotebookCount}}) →
+    </a>
+  </article>
+</section>
+
+<section class="card origin-comparison" aria-label="Comparativo por origem">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">CONCURSOS ANTERIORES VS. IA</span>
+      <h2>Comparativo por origem no período</h2>
+    </div>
+  </div>
+  <div class="origin-cards">
+    @for (item of report.summary.byOrigin; track item.origin) {
+    <article class="origin-box">
+      <div class="origin-box-head">
+        <strong>{{originLabel(item.origin)}}</strong>
+        <span class="count-chip">{{item.accuracy}}%</span>
+      </div>
+      <div class="accuracy-track" aria-hidden="true">
+        <span [style.width.%]="item.accuracy"></span>
+      </div>
+      <small class="muted">{{item.answered}} respondidas · {{item.correct}} acertos · {{item.wrong}} erros</small>
+    </article>
+    }
+  </div>
+</section>
+
+<section class="card" aria-label="Desempenho por tema">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">ONDE FOCAR PRIMEIRO</span>
+      <h2>Desempenho por tema (pontos fracos primeiro)</h2>
+    </div>
+    <span class="muted">{{report.topics.length}} temas com respostas</span>
+  </div>
+  @if (report.topics.length) {
+  <div class="topic-perf-list">
+    @for (topic of report.topics; track topic.topicId) {
+    <article class="topic-perf-row" [attr.data-topic-row]="topic.topicId">
+      <div class="topic-perf-info">
+        <strong>{{topic.topicName}}</strong>
+        @if (topic.parentTopicName) {
+        <span class="muted topic-perf-parent">{{topic.parentTopicName}}</span>
+        }
+        <div class="accuracy-track" role="progressbar" [attr.aria-valuenow]="topic.accuracy" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="'Aproveitamento em ' + topic.topicName">
+          <span [style.width.%]="topic.accuracy" [class.weak]="topic.accuracy < 60"></span>
+        </div>
+      </div>
+      <div class="topic-perf-metrics">
+        <strong>{{topic.accuracy}}%</strong>
+        <small>{{topic.correct}}/{{topic.answered}} acertos · {{topic.wrong}} erros</small>
+        @if (topic.wrongNotebookCount > 0 || topic.dueForReviewCount > 0) {
+        <small class="muted">{{topic.wrongNotebookCount}} no caderno · {{topic.dueForReviewCount}} vencidas</small>
+        }
+      </div>
+      <div class="topic-perf-actions">
+        <a
+          class="button ghost small"
+          data-action="practice-topic"
+          [routerLink]="['/estudar']"
+          [queryParams]="{ topicId: topic.topicId, mode: 'Random', origin: origin() }"
+        >
+          Praticar tema →
+        </a>
+        @if (topic.wrongNotebookCount > 0) {
+        <a
+          class="button secondary small"
+          data-action="review-topic-errors"
+          [routerLink]="['/estudar']"
+          [queryParams]="{ topicId: topic.topicId, mode: 'WrongAnswers', origin: origin() }"
+        >
+          Revisar erros ({{topic.wrongNotebookCount}})
+        </a>
+        }
+      </div>
+    </article>
+    }
+  </div>
+  } @else {
+  <div class="empty-state compact">
+    <span class="empty-symbol">◎</span>
+    <h3>Nenhuma resposta registrada neste período.</h3>
+    <p>Responda questões ou amplie o período para enxergar seu mapa de pontos fracos por tema.</p>
+  </div>
+  }
+</section>
+
+<section class="card" aria-label="Evolução no período">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">RITMO DIÁRIO</span>
+      <h2>Evolução no período</h2>
+    </div>
+    <span class="muted">{{report.timeline.length}} dias com prática</span>
+  </div>
+  @if (report.timeline.length) {
+  <div class="timeline-bars" role="list" aria-label="Respostas e acertos por dia">
+    @for (day of report.timeline; track day.date) {
+    <div
+      class="timeline-day"
+      role="listitem"
+      [attr.aria-label]="formatDay(day.date) + ': ' + day.answered + ' respondidas, ' + day.correct + ' acertos (' + day.accuracy + '%)'"
+    >
+      <span class="timeline-pct">{{day.accuracy}}%</span>
+      <div class="timeline-bar-track" aria-hidden="true">
+        <span class="timeline-bar-total" [style.height.%]="day.answered / maxTimelineAnswered() * 100">
+          <span class="timeline-bar-correct" [style.height.%]="day.answered ? day.correct / day.answered * 100 : 0"></span>
+        </span>
+      </div>
+      <strong class="timeline-count">{{day.answered}}</strong>
+      <small class="timeline-date">{{formatDay(day.date)}}</small>
+    </div>
+    }
+  </div>
+  <p class="muted timeline-legend">Altura da barra: volume respondido no dia · Preenchimento escuro: acertos.</p>
+  } @else {
+  <p class="muted">Sem dias de prática registrados para os filtros selecionados.</p>
+  }
+</section>
+} @else if (!performanceError()) {
+<p class="loading" role="status">Carregando análise de desempenho…</p>
+}
+
 @if (error()) {
 <p class="alert error" role="alert">{{error()}}</p>
 }
