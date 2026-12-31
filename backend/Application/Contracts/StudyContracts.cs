@@ -1,7 +1,10 @@
 using EstudaConcursos.Domain;
 namespace EstudaConcursos.Application;
 
-public sealed record StartSessionInput(Guid[] TopicIds, QuestionOrigin? Origin, int Count = 10, Guid? ContestId = null);
+public sealed record StartSessionInput(Guid[] TopicIds, QuestionOrigin? Origin, int Count = 10, Guid? ContestId = null,
+    StudySelectionMode Mode = StudySelectionMode.Random);
+public sealed record StudyModeSummaryResponse(int TotalAvailable, int Unanswered, int WrongAnswers, int DueForReview);
+public sealed record QuestionAttemptRow(Guid QuestionId, bool IsCorrect, DateTimeOffset AnsweredAt, Guid ItemId);
 public sealed record AnswerInput(Guid AlternativeId);
 public sealed record StudyItemResponse(Guid Id, Guid QuestionId, int Position, int Version,
     string Statement, QuestionOrigin Origin, string Board, string Exam, string Role, int? Year,
