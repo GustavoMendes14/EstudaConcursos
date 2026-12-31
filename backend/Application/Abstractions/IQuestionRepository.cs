@@ -11,6 +11,11 @@ public interface IQuestionRepository
     Task<PageResponse<QuestionSummary>> ListAsync(string userId, int page, CancellationToken ct, Guid? contestId = null);
     Task<IReadOnlyList<Question>> SelectRandomAsync(string userId, IReadOnlyCollection<Guid> topicIds,
         QuestionOrigin? origin, int count, CancellationToken ct, Guid? contestId = null);
+    Task<IReadOnlyList<Guid>> ListEligibleIdsAsync(string userId, IReadOnlyCollection<Guid> topicIds,
+        QuestionOrigin? origin, CancellationToken ct, Guid? contestId = null);
+    Task<IReadOnlyList<QuestionAttemptRow>> ListTrainingAttemptsAsync(string userId,
+        IReadOnlyCollection<Guid> questionIds, CancellationToken ct, Guid? contestId = null);
+    Task<IReadOnlyList<Question>> LoadByIdsAsync(string userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     void Add(Question question);
     void AddReport(QuestionReport report);
 }

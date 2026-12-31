@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Api, message } from '../core/api';
-import { Capabilities, Job, Origin, StudyItem, StudySession, Topic } from '../core/models';
+import { Capabilities, Job, Origin, StudyItem, StudyModeSummary, StudySelectionMode, StudySession, Topic } from '../core/models';
 import { Contests } from '../core/contests';
 import { OriginBadge } from '../shared/origin-badge';
 import { ContestPicker } from '../shared/contest-picker';
@@ -22,10 +22,40 @@ export class StudyPage {
   private router = inject(Router);
   private jobsPanel = viewChild(JobsPanel);
   private topicsRequest = 0;
+  private summaryRequest = 0;
   private contestVersion = 0;
   private loadedContestId: string | null = null;
+  private pendingTopicId: string | null = null;
   topics = signal<Topic[]>([]);
   topicsLoading = signal(true);
+  modeSummary = signal<StudyModeSummary | null>(null);
+  summaryLoading = signal(false);
+  readonly modes: { value: StudySelectionMode; label: string; subtitle: string; detail: string }[] = [
+    {
+      value: 'Random',
+      label: 'Aleatório',
+      subtitle: 'Todas disponíveis',
+      detail: 'Sorteia questões entre os temas e origem escolhidos sem repetir na mesma sessão.',
+    },
+    {
+      value: 'Unanswered',
+      label: 'Inéditas',
+      subtitle: 'Nunca respondidas',
+      detail: 'Traz apenas questões disponíveis que você ainda não respondeu em treino.',
+    },
+    {
+      value: 'WrongAnswers',
+      label: 'Caderno de erros',
+      subtitle: 'Última resposta incorreta',
+      detail: 'Foca nas questões cuja última tentativa foi erro. Ao acertar novamente, ela sai automaticamente da fila.',
+    },
+    {
+      value: 'SpacedReview',
+      label: 'Revisão espaçada',
+      subtitle: 'Vencidas para revisar',
+      detail: 'Prioriza erros pendentes e questões vencidas nos intervalos automáticos de 1, 3, 7, 15 e 30 dias.',
+    },
+  ];
   generating = signal('');
   generationMessage = signal('');
   topicQuery = signal('');
@@ -49,6 +79,7 @@ export class StudyPage {
   reportMessage = signal('');
   selectedTopics: string[] = [];
   origin: Origin | 'all' = 'AiGenerated';
+  mode: StudySelectionMode = 'Random';
   count = 10;
   active = computed(() => this.session()?.items[this.index()] ?? null);
   answered = computed(
@@ -64,6 +95,25 @@ export class StudyPage {
         this.session.set(null);
         this.index.set(0);
         this.error.set('');
+      }
+    });
+    this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe((query) => {
+      const rawMode = query.get('mode');
+      const rawOrigin = query.get('origin');
+      const rawTopicId = query.get('topicId');
+      this.mode = rawMode !== null && (['Random', 'Unanswered', 'WrongAnswers', 'SpacedReview'] as const).includes(rawMode as StudySelectionMode)
+        ? (rawMode as StudySelectionMode)
+        : 'Random';
+      this.origin = rawOrigin !== null && (['all', 'PreviousExam', 'AiGenerated'] as const).includes(rawOrigin as Origin | 'all')
+        ? (rawOrigin as Origin | 'all')
+        : 'AiGenerated';
+      this.pendingTopicId = rawTopicId || null;
+      if (!rawTopicId) {
+        this.selectedTopics = [];
+      }
+      if (this.loadedContestId === this.contests.id()) {
+        this.applyPendingTopic();
+        void this.refreshSummary();
       }
     });
   }
@@ -97,11 +147,46 @@ export class StudyPage {
     this.selectedTopics = this.selectedTopics.includes(id)
       ? this.selectedTopics.filter((x) => x !== id)
       : [...this.selectedTopics, id];
+    void this.refreshSummary();
+  }
+  selectAllTopics(): void {
+    this.selectedTopics = [];
+    void this.refreshSummary();
+  }
+  selectMode(mode: StudySelectionMode): void {
+    this.mode = mode;
+  }
+  onOriginChange(): void {
+    void this.refreshSummary();
+  }
+  modeCount(mode: StudySelectionMode): number | null {
+    const summary = this.modeSummary();
+    if (!summary) return null;
+    if (mode === 'Random') return summary.totalAvailable;
+    if (mode === 'Unanswered') return summary.unanswered;
+    if (mode === 'WrongAnswers') return summary.wrongAnswers;
+    return summary.dueForReview;
+  }
+  selectedModeCount(): number | null {
+    return this.modeCount(this.mode);
+  }
+  selectedModeDetail(): string {
+    return this.modes.find((m) => m.value === this.mode)?.detail ?? '';
+  }
+  private applyPendingTopic(): void {
+    if (!this.pendingTopicId) return;
+    const target = this.pendingTopicId;
+    this.pendingTopicId = null;
+    if (this.topics().some((t) => t.id === target)) {
+      this.selectedTopics = [target];
+    }
   }
   async changeContest(): Promise<void> {
     ++this.contestVersion;
     this.selectedTopics = [];
+    this.pendingTopicId = null;
     this.topics.set([]);
+    this.modeSummary.set(null);
     this.loadedContestId = null;
     this.topicQuery.set('');
     this.error.set('');
@@ -117,10 +202,31 @@ export class StudyPage {
       this.topics.set(topics);
       this.loadedContestId = contestId;
       this.selectedTopics = this.selectedTopics.filter(id => topics.some(t => t.id === id));
+      this.applyPendingTopic();
+      void this.refreshSummary();
     } catch (e) {
       if (request === this.topicsRequest && contestId === this.contests.id()) this.error.set(message(e));
     } finally {
       if (request === this.topicsRequest) this.topicsLoading.set(false);
+    }
+  }
+  async refreshSummary(): Promise<void> {
+    const request = ++this.summaryRequest, contestId = this.contests.id();
+    this.summaryLoading.set(true);
+    try {
+      const params = new URLSearchParams();
+      if (contestId) params.set('contestId', contestId);
+      if (this.origin !== 'all') params.set('origin', this.origin);
+      for (const topicId of this.selectedTopics) params.append('topicIds', topicId);
+      const qs = params.toString();
+      const summary = await this.api.get<StudyModeSummary>('/study/summary' + (qs ? '?' + qs : ''));
+      if (request !== this.summaryRequest || contestId !== this.contests.id()) return;
+      if (summary && typeof summary.totalAvailable === 'number') this.modeSummary.set(summary);
+      else this.modeSummary.set(null);
+    } catch {
+      if (request === this.summaryRequest && contestId === this.contests.id()) this.modeSummary.set(null);
+    } finally {
+      if (request === this.summaryRequest) this.summaryLoading.set(false);
     }
   }
   parentName(topic: Topic): string {
@@ -146,6 +252,7 @@ export class StudyPage {
       if (version !== this.contestVersion || contestId !== this.contests.id()) return;
       this.selectedTopics = topicId ? [topicId] : [];
       this.origin = 'AiGenerated';
+      void this.refreshSummary();
       this.generationMessage.set(topic
         ? `Geração solicitada para “${topic.name}”. Acompanhe o processamento abaixo e comece a sessão quando as questões estiverem disponíveis.`
         : 'Geração solicitada para todos os temas do concurso. Acompanhe cada tema no lote abaixo; as questões salvas já podem ser estudadas.');
@@ -166,6 +273,7 @@ export class StudyPage {
         origin: this.origin === 'all' ? null : this.origin,
         count: this.count,
         contestId: contestId || null,
+        mode: this.mode,
       });
       if (version !== this.contestVersion || contestId !== this.contests.id()) return;
       this.session.set(session);

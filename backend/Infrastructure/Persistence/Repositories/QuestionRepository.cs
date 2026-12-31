@@ -37,13 +37,39 @@ public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
     public async Task<IReadOnlyList<Question>> SelectRandomAsync(string userId, IReadOnlyCollection<Guid> topicIds,
         QuestionOrigin? origin, int count, CancellationToken ct, Guid? contestId = null)
     {
+        var query = EligibleQuery(userId, topicIds, origin, contestId);
+        return await query.OrderBy(x => EF.Functions.Random()).Take(count).Include(x => x.Alternatives)
+            .Include(x => x.Topics).AsSingleQuery().ToListAsync(ct);
+    }
+    public async Task<IReadOnlyList<Guid>> ListEligibleIdsAsync(string userId, IReadOnlyCollection<Guid> topicIds,
+        QuestionOrigin? origin, CancellationToken ct, Guid? contestId = null) =>
+        await EligibleQuery(userId, topicIds, origin, contestId).Select(x => x.Id).ToListAsync(ct);
+    public async Task<IReadOnlyList<QuestionAttemptRow>> ListTrainingAttemptsAsync(string userId,
+        IReadOnlyCollection<Guid> questionIds, CancellationToken ct, Guid? contestId = null)
+    {
+        if (questionIds.Count == 0) return [];
+        return await (from item in db.StudyItems.AsNoTracking()
+                      join session in db.Sessions.AsNoTracking() on item.StudySessionId equals session.Id
+                      where session.UserId == userId && session.ContestId == contestId && session.SimulationPlan == null
+                            && item.AnsweredAt != null && item.IsCorrect != null && questionIds.Contains(item.QuestionId)
+                      select new QuestionAttemptRow(item.QuestionId, item.IsCorrect!.Value, item.AnsweredAt!.Value, item.Id))
+            .ToListAsync(ct);
+    }
+    public async Task<IReadOnlyList<Question>> LoadByIdsAsync(string userId, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        return await db.Questions.AsNoTracking().Where(x => x.UserId == userId && x.Available && ids.Contains(x.Id))
+            .Include(x => x.Alternatives).Include(x => x.Topics).AsSingleQuery().ToListAsync(ct);
+    }
+    private IQueryable<Question> EligibleQuery(string userId, IReadOnlyCollection<Guid> topicIds,
+        QuestionOrigin? origin, Guid? contestId)
+    {
         var query = db.Questions.AsNoTracking().Where(x => x.UserId == userId && x.ContestId == contestId && x.Available);
         if (origin.HasValue)
             query = query.Where(x => x.Origin == origin);
         if (topicIds.Count > 0)
             query = query.Where(x => x.Topics.Any(t => topicIds.Contains(t.TopicId)));
-        return await query.OrderBy(x => EF.Functions.Random()).Take(count).Include(x => x.Alternatives)
-            .Include(x => x.Topics).AsSingleQuery().ToListAsync(ct);
+        return query;
     }
     public void Add(Question question) => db.Questions.Add(question);
     public void AddReport(QuestionReport report) => db.Reports.Add(report);
