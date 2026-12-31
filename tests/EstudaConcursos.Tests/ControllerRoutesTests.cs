@@ -23,7 +23,7 @@ public sealed class ControllerRoutesTests
             "POST /api/questions/{id:guid}/reports", "GET /api/study/summary", "POST /api/study/sessions", "GET /api/study/sessions/{id:guid}",
             "POST /api/study/sessions/{sessionId:guid}/items/{itemId:guid}/answer",
             "POST /api/study/sessions/{sessionId:guid}/items/{itemId:guid}/explanation",
-            "GET /api/dashboard", "GET /api/history", "GET /api/jobs", "GET /api/jobs/{id:guid}",
+            "GET /api/dashboard", "GET /api/history", "GET /api/reporting/performance", "GET /api/jobs", "GET /api/jobs/{id:guid}",
             "POST /api/jobs/{id:guid}/retry", "POST /api/jobs/{id:guid}/pause", "POST /api/jobs/{id:guid}/resume",
             "POST /api/jobs/{id:guid}/cancel", "GET /api/notices", "POST /api/notices",
             "GET /api/notices/{id:guid}/file", "GET /api/health/live", "GET /api/health/ready",
