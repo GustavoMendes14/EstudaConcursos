@@ -55,6 +55,7 @@ describe('Gerar questões na Hora de estudar', () => {
         { id: 'second', title: 'Segundo concurso', board: 'FGV', role: '' }] :
       url === '/topics?contestId=first' ? topics : url === '/topics?contestId=second' ?
         [{ id: 'direito', name: 'Direito Constitucional', parentId: null, questionCount: 1 }] :
+      url.startsWith('/study/summary') ? { totalAvailable: 12, unanswered: 5, wrongAnswers: 3, dueForReview: 4 } :
       url === '/capabilities' ? { ai: true } : []));
     api.post.mockResolvedValue({ id: 'generation' });
     await TestBed.configureTestingModule({ imports: [StudyPage], providers: [provideRouter([]),
@@ -94,7 +95,7 @@ describe('Gerar questões na Hora de estudar', () => {
     api.post.mockResolvedValueOnce(sample());
     fixture.nativeElement.querySelector('[data-action="start-study"]').click(); await fixture.whenStable();
     expect(api.post).toHaveBeenLastCalledWith('/study/sessions', {
-      topicIds: ['ortografia'], origin: 'AiGenerated', count: 10, contestId: 'first',
+      topicIds: ['ortografia'], origin: 'AiGenerated', count: 10, contestId: 'first', mode: 'Random',
     });
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/estudar', 'session']); fixture.destroy();
   });
@@ -229,6 +230,99 @@ describe('Gerar questões na Hora de estudar', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-action="generate-all"]').disabled).toBe(true);
     await page.generate(); expect(api.post).not.toHaveBeenCalled(); fixture.destroy();
+  });
+
+  it('mostra contagens dos modos de estudo, envia o modo escolhido e alerta quando o modo está vazio', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('[data-mode="Random"]')?.textContent).toContain('12');
+    expect(root.querySelector('[data-mode="Unanswered"]')?.textContent).toContain('5');
+    expect(root.querySelector('[data-mode="WrongAnswers"]')?.textContent).toContain('3');
+    expect(root.querySelector('[data-mode="SpacedReview"]')?.textContent).toContain('4');
+
+    root.querySelector<HTMLButtonElement>('[data-mode="WrongAnswers"]')!.click();
+    fixture.detectChanges();
+    expect(page.mode).toBe('WrongAnswers');
+
+    // Mode with 0 questions shows preventive notice before starting
+    page.modeSummary.set({ totalAvailable: 4, unanswered: 0, wrongAnswers: 0, dueForReview: 0 });
+    fixture.detectChanges();
+    expect(root.querySelector('.mode-empty-note')?.textContent).toContain('Nenhuma questão');
+
+    page.modeSummary.set({ totalAvailable: 12, unanswered: 5, wrongAnswers: 3, dueForReview: 4 });
+    fixture.detectChanges();
+    expect(root.querySelector('.mode-empty-note')).toBeNull();
+
+    api.post.mockResolvedValueOnce(sample());
+    root.querySelector<HTMLButtonElement>('[data-action="start-study"]')!.click();
+    await fixture.whenStable();
+    expect(api.post).toHaveBeenLastCalledWith('/study/sessions', {
+      topicIds: [], origin: 'AiGenerated', count: 10, contestId: 'first', mode: 'WrongAnswers',
+    });
+    fixture.destroy();
+  });
+
+  it('descarta resposta atrasada de /study/summary quando o filtro muda rapidamente', async () => {
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    let finishOld!: (value: unknown) => void;
+    const previous = api.get.getMockImplementation()!;
+    api.get.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+    const oldCall = page.refreshSummary();
+    api.get.mockImplementation((url: string) =>
+      url.startsWith('/study/summary') ? Promise.resolve({ totalAvailable: 9, unanswered: 9, wrongAnswers: 0, dueForReview: 0 }) : previous(url));
+    page.selectTopic('matematica');
+    await fixture.whenStable();
+    finishOld({ totalAvailable: 99, unanswered: 99, wrongAnswers: 99, dueForReview: 99 });
+    await oldCall;
+    expect(page.modeSummary()?.totalAvailable).toBe(9);
+    fixture.destroy();
+  });
+});
+
+describe('Pré-seleção por query params na Hora de estudar', () => {
+  const api = { get: vi.fn(), post: vi.fn() };
+  const topics = [
+    { id: 'portugues', name: 'Português', parentId: null, questionCount: 4 },
+    { id: 'ortografia', name: 'Ortografia', parentId: 'portugues', questionCount: 2 },
+  ];
+  const setupWithQuery = async (query: Record<string, string>) => {
+    vi.resetAllMocks(); localStorage.clear();
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'first', title: 'Primeiro concurso', board: 'VUNESP', role: '' }] :
+      url === '/topics?contestId=first' ? topics :
+      url.startsWith('/study/summary') ? { totalAvailable: 4, unanswered: 2, wrongAnswers: 1, dueForReview: 2 } :
+      url === '/capabilities' ? { ai: true } : []));
+    await TestBed.configureTestingModule({
+      imports: [StudyPage],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({})), queryParamMap: of(convertToParamMap(query)) } },
+        { provide: Api, useValue: api },
+      ],
+    }).compileComponents();
+  };
+
+  it('aplica topicId, mode e origin válidos da URL sem alterar o padrão quando ausentes', async () => {
+    await setupWithQuery({ topicId: 'ortografia', mode: 'SpacedReview', origin: 'all' });
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(page.mode).toBe('SpacedReview');
+    expect(page.origin).toBe('all');
+    expect(page.selectedTopics).toEqual(['ortografia']);
+    expect(api.get).toHaveBeenCalledWith(expect.stringContaining('/study/summary?contestId=first&topicIds=ortografia'));
+    fixture.destroy();
+  });
+
+  it('ignora query params inválidos com fallback seguro (Review Focus #5)', async () => {
+    await setupWithQuery({ topicId: 'inexistente', mode: 'Invalido', origin: 'Desconhecido' });
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(page.mode).toBe('Random');
+    expect(page.origin).toBe('AiGenerated');
+    expect(page.selectedTopics).toEqual([]);
+    fixture.destroy();
   });
 });
 describe('Feedback da sessão de estudo', () => {

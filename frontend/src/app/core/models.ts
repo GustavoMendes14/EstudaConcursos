@@ -26,6 +26,65 @@ export interface TopicGuide {
   };
 }
 export type Origin = 'PreviousExam' | 'AiGenerated';
+export type StudySelectionMode = 'Random' | 'Unanswered' | 'WrongAnswers' | 'SpacedReview';
+export type PerformancePeriod = '7d' | '30d' | '90d' | 'all';
+export interface StudyModeSummary {
+  totalAvailable: number;
+  unanswered: number;
+  wrongAnswers: number;
+  dueForReview: number;
+}
+export interface WeakTopicSummary {
+  topicId: string;
+  topicName: string;
+  parentTopicName: string | null;
+  answered: number;
+  correct: number;
+  wrong: number;
+  accuracy: number;
+}
+export interface OriginPerformanceSummary {
+  origin: Origin;
+  answered: number;
+  correct: number;
+  wrong: number;
+  accuracy: number;
+}
+export interface PerformanceSummary {
+  answered: number;
+  correct: number;
+  wrong: number;
+  accuracy: number;
+  byOrigin: OriginPerformanceSummary[];
+  wrongNotebookCount: number;
+  dueForReviewCount: number;
+}
+export interface TopicPerformanceItem {
+  topicId: string;
+  topicName: string;
+  parentTopicName: string | null;
+  answered: number;
+  correct: number;
+  wrong: number;
+  accuracy: number;
+  wrongNotebookCount: number;
+  dueForReviewCount: number;
+}
+export interface PerformanceTimelinePoint {
+  date: string;
+  answered: number;
+  correct: number;
+  wrong: number;
+  accuracy: number;
+}
+export interface PerformanceReport {
+  period: PerformancePeriod;
+  origin: Origin | null;
+  contestId: string | null;
+  summary: PerformanceSummary;
+  topics: TopicPerformanceItem[];
+  timeline: PerformanceTimelinePoint[];
+}
 export interface Question {
   contestId?: string | null;
   id: string;
@@ -85,6 +144,10 @@ export interface Dashboard {
   correct: number;
   accuracy: number;
   recentSessions: SessionSummary[];
+  unansweredCount?: number;
+  wrongNotebookCount?: number;
+  dueForReviewCount?: number;
+  weakestTopics?: WeakTopicSummary[];
 }
 export interface CalendarEventInput {
   id: string; title: string; kind: string; startsOn: string | null; endsOn: string | null; notes: string;

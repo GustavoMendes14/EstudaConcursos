@@ -194,7 +194,7 @@
     @if (topicsLoading()) { <p role="status">Carregando temas e questões disponíveis…</p> }
     <div class="topic-choices" aria-label="Temas para estudar" [attr.aria-busy]="topicsLoading()">
       <label class="topic-choice all-topics">
-        <input type="checkbox" [checked]="!selectedTopics.length" [disabled]="busy() || !!generating()" (change)="selectedTopics = []" />
+        <input type="checkbox" [checked]="!selectedTopics.length" [disabled]="busy() || !!generating()" (change)="selectAllTopics()" />
         <span>Todos os temas</span>
         <small>Aleatório</small>
       </label>
@@ -230,10 +230,44 @@
       </p>
       }
     </div>
+    <div class="study-modes-section">
+      <div class="section-heading study-modes-heading">
+        <h3>Modo de estudo</h3>
+        @if (summaryLoading()) {
+        <span class="muted" role="status">Atualizando contagens…</span>
+        }
+      </div>
+      <div class="mode-grid" role="radiogroup" aria-label="Modo de estudo" [attr.aria-busy]="summaryLoading()">
+        @for (item of modes; track item.value) {
+        <button
+          type="button"
+          role="radio"
+          class="mode-card"
+          [attr.data-mode]="item.value"
+          [attr.aria-checked]="mode === item.value"
+          [class.selected]="mode === item.value"
+          [disabled]="busy() || !!generating()"
+          (click)="selectMode(item.value)"
+        >
+          <span class="mode-card-top">
+            <strong>{{item.label}}</strong>
+            <span class="count-chip">{{modeCount(item.value) ?? '—'}}</span>
+          </span>
+          <small>{{item.subtitle}}</small>
+        </button>
+        }
+      </div>
+      <p class="muted mode-detail">{{selectedModeDetail()}}</p>
+      @if (selectedModeCount() === 0 && !summaryLoading()) {
+      <p class="alert mode-empty-note" role="status">
+        Nenhuma questão disponível para o modo escolhido com os filtros atuais. Ajuste o modo, os temas ou a origem, ou gere novas questões.
+      </p>
+      }
+    </div>
     <div class="form-grid">
       <label>
         Origem das questões
-        <select name="origin" [(ngModel)]="origin">
+        <select name="origin" [(ngModel)]="origin" (ngModelChange)="onOriginChange()">
           <option value="all">Concursos anteriores e IA</option>
           <option value="PreviousExam">Somente concursos anteriores</option>
           <option value="AiGenerated">Somente geradas por IA</option>
