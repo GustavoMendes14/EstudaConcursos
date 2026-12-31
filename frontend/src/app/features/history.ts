@@ -53,11 +53,17 @@ export class HistoryPage {
       await this.contests.load();
       await this.changeContest();
     } catch (e) {
-      this.error.set(message(e));
+      const msg = message(e);
+      this.error.set(msg);
+      this.performanceError.set(msg);
     }
   }
 
   async changeContest(): Promise<void> {
+    this.performance.set(null);
+    this.performanceError.set('');
+    this.data.set(null);
+    this.error.set('');
     await Promise.all([this.loadPerformance(), this.load(1)]);
   }
 

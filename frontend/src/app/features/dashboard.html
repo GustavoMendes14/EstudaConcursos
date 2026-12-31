@@ -9,7 +9,7 @@
   </div>
   <span class="date-chip">{{today | date:'dd.MM.yyyy'}}</span>
 </div>
-<app-contest-picker (changed)="load()" />
+<app-contest-picker (changed)="changeContest()" />
 <div class="dashboard-shortcuts" aria-label="Atalhos de planejamento"><a routerLink="/agenda"><strong>De olho nos prazos</strong><span>Veja sua agenda de inscrições e provas →</span></a><a routerLink="/editais"><strong>Seu próximo objetivo</strong><span>Organize um concurso pelo edital →</span></a></div>
 @if (error()) {
 <div class="alert error" role="alert">

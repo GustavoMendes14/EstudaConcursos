@@ -288,6 +288,20 @@ public sealed class DirectedStudyTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, badMode.StatusCode);
     }
 
+    [Fact]
+    public async Task LoadByIdsAsyncExcludesUnavailableQuestions()
+    {
+        var contest = await CreateContest("alice", "Concurso TOCTOU");
+        var topic = await CreateTopics().Create("alice", new("Português", null, contest.Id), default);
+        var available = await CreateQuestion("alice", contest.Id, topic.Id, "Disponível");
+        var reported = await CreateQuestion("alice", contest.Id, topic.Id, "Reportada");
+        await CreateQuestions().Report("alice", reported.Id, new("Questão com erro reportado."), default);
+
+        var loaded = await new QuestionRepository(db).LoadByIdsAsync("alice", [available.Id, reported.Id], default);
+        var only = Assert.Single(loaded);
+        Assert.Equal(available.Id, only.Id);
+    }
+
     private static async Task Csrf(HttpClient client)
     {
         using var response = await client.GetAsync("/api/auth/csrf");

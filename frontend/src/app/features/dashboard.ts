@@ -36,6 +36,11 @@ export class DashboardPage {
     }
   }
 
+  async changeContest(): Promise<void> {
+    this.data.set(null);
+    await this.load();
+  }
+
   async load(): Promise<void> {
     const request = ++this.loadRequest;
     const contestId = this.contests.id();

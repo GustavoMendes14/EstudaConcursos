@@ -170,4 +170,43 @@ describe('Meu desempenho (HistoryPage)', () => {
     expect(root.querySelector('[data-action="shortcut-spaced"]')?.textContent).toContain('4');
     fixture.destroy();
   });
+
+  it('expõe aria-pressed nos filtros de período e origem', async () => {
+    const fixture = TestBed.createComponent(HistoryPage);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const periodBtns = Array.from<HTMLButtonElement>(root.querySelectorAll('[aria-label="Período de análise"] button'));
+    const originBtns = Array.from<HTMLButtonElement>(root.querySelectorAll('[aria-label="Origem das questões"] button'));
+    expect(periodBtns.find(b => b.textContent?.includes('30 dias'))?.getAttribute('aria-pressed')).toBe('true');
+    expect(periodBtns.find(b => b.textContent?.includes('7 dias'))?.getAttribute('aria-pressed')).toBe('false');
+    expect(originBtns.find(b => b.textContent?.includes('Todas'))?.getAttribute('aria-pressed')).toBe('true');
+    expect(originBtns.find(b => b.textContent?.includes('Concurso anterior'))?.getAttribute('aria-pressed')).toBe('false');
+    fixture.destroy();
+  });
+
+  it('limpa dados do concurso anterior ao falhar troca de concurso e não trava carregamento se notices falhar', async () => {
+    const fixture = TestBed.createComponent(HistoryPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.performance()?.contestId).toBe('c1');
+
+    api.get.mockRejectedValue(new Error('Falha de rede'));
+    await page.changeContest();
+    fixture.detectChanges();
+    expect(page.performance()).toBeNull();
+    expect(page.performanceError()).toContain('Falha de rede');
+    expect(fixture.nativeElement.textContent).not.toContain('Carregando análise de desempenho');
+    fixture.destroy();
+
+    // Also verify initialize failure when /notices rejects
+    vi.resetAllMocks();
+    api.get.mockRejectedValue(new Error('Concursos indisponíveis'));
+    const failedFixture = TestBed.createComponent(HistoryPage);
+    await failedFixture.whenStable();
+    failedFixture.detectChanges();
+    expect(failedFixture.componentInstance.performanceError()).toContain('Concursos indisponíveis');
+    expect(failedFixture.nativeElement.textContent).not.toContain('Carregando análise de desempenho');
+    failedFixture.destroy();
+  });
 });

@@ -58,7 +58,7 @@ public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
     public async Task<IReadOnlyList<Question>> LoadByIdsAsync(string userId, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
         if (ids.Count == 0) return [];
-        return await db.Questions.AsNoTracking().Where(x => x.UserId == userId && ids.Contains(x.Id))
+        return await db.Questions.AsNoTracking().Where(x => x.UserId == userId && x.Available && ids.Contains(x.Id))
             .Include(x => x.Alternatives).Include(x => x.Topics).AsSingleQuery().ToListAsync(ct);
     }
     private IQueryable<Question> EligibleQuery(string userId, IReadOnlyCollection<Guid> topicIds,

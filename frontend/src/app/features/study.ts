@@ -101,24 +101,19 @@ export class StudyPage {
       const rawMode = query.get('mode');
       const rawOrigin = query.get('origin');
       const rawTopicId = query.get('topicId');
-      if (rawMode !== null) {
-        this.mode = (['Random', 'Unanswered', 'WrongAnswers', 'SpacedReview'] as const).includes(rawMode as StudySelectionMode)
-          ? (rawMode as StudySelectionMode)
-          : 'Random';
+      this.mode = rawMode !== null && (['Random', 'Unanswered', 'WrongAnswers', 'SpacedReview'] as const).includes(rawMode as StudySelectionMode)
+        ? (rawMode as StudySelectionMode)
+        : 'Random';
+      this.origin = rawOrigin !== null && (['all', 'PreviousExam', 'AiGenerated'] as const).includes(rawOrigin as Origin | 'all')
+        ? (rawOrigin as Origin | 'all')
+        : 'AiGenerated';
+      this.pendingTopicId = rawTopicId || null;
+      if (!rawTopicId) {
+        this.selectedTopics = [];
       }
-      if (rawOrigin !== null) {
-        this.origin = (['all', 'PreviousExam', 'AiGenerated'] as const).includes(rawOrigin as Origin | 'all')
-          ? (rawOrigin as Origin | 'all')
-          : 'AiGenerated';
-      }
-      if (rawTopicId) {
-        this.pendingTopicId = rawTopicId;
-        if (this.loadedContestId === this.contests.id()) {
-          this.applyPendingTopic();
-          void this.refreshSummary();
-        }
-      } else if (rawMode !== null || rawOrigin !== null) {
-        if (this.loadedContestId === this.contests.id()) void this.refreshSummary();
+      if (this.loadedContestId === this.contests.id()) {
+        this.applyPendingTopic();
+        void this.refreshSummary();
       }
     });
   }

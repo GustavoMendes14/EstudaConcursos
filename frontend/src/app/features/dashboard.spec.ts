@@ -93,4 +93,18 @@ describe('Painel inicial (DashboardPage)', () => {
     expect(root.querySelector('[data-action="review-spaced"]')).not.toBeNull();
     fixture.destroy();
   });
+
+  it('limpa dados do concurso anterior quando a recarga após trocar concurso falha', async () => {
+    const fixture = TestBed.createComponent(DashboardPage), page = fixture.componentInstance;
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.data()?.answered).toBe(25);
+
+    api.get.mockRejectedValueOnce(new Error('Falha ao carregar painel'));
+    await page.changeContest();
+    fixture.detectChanges();
+    expect(page.data()).toBeNull();
+    expect(page.error()).toContain('Falha ao carregar painel');
+    fixture.destroy();
+  });
 });

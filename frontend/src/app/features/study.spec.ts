@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { Api, ApiError } from '../core/api';
 import { StudyPage } from './study';
 import { StudySession } from '../core/models';
@@ -319,6 +319,45 @@ describe('Pré-seleção por query params na Hora de estudar', () => {
     await setupWithQuery({ topicId: 'inexistente', mode: 'Invalido', origin: 'Desconhecido' });
     const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
     await fixture.whenStable(); fixture.detectChanges();
+    expect(page.mode).toBe('Random');
+    expect(page.origin).toBe('AiGenerated');
+    expect(page.selectedTopics).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('reseta mode, origin e selectedTopics quando a rota /estudar é reutilizada com novos query params ou sem filtros', async () => {
+    vi.resetAllMocks(); localStorage.clear();
+    const query$ = new BehaviorSubject(convertToParamMap({ topicId: 'ortografia', mode: 'WrongAnswers', origin: 'PreviousExam' }));
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'first', title: 'Primeiro concurso', board: 'VUNESP', role: '' }] :
+      url === '/topics?contestId=first' ? topics :
+      url.startsWith('/study/summary') ? { totalAvailable: 4, unanswered: 2, wrongAnswers: 1, dueForReview: 2 } :
+      url === '/capabilities' ? { ai: true } : []));
+    await TestBed.configureTestingModule({
+      imports: [StudyPage],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({})), queryParamMap: query$.asObservable() } },
+        { provide: Api, useValue: api },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(StudyPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(page.mode).toBe('WrongAnswers');
+    expect(page.origin).toBe('PreviousExam');
+    expect(page.selectedTopics).toEqual(['ortografia']);
+
+    // Navigate to another shortcut without topicId -> clears selectedTopics
+    query$.next(convertToParamMap({ mode: 'Unanswered', origin: 'all' }));
+    await fixture.whenStable();
+    expect(page.mode).toBe('Unanswered');
+    expect(page.origin).toBe('all');
+    expect(page.selectedTopics).toEqual([]);
+
+    // Navigate back to plain /estudar -> resets to defaults (Random, AiGenerated, [])
+    query$.next(convertToParamMap({}));
+    await fixture.whenStable();
     expect(page.mode).toBe('Random');
     expect(page.origin).toBe('AiGenerated');
     expect(page.selectedTopics).toEqual([]);
