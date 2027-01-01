@@ -207,4 +207,129 @@ describe('Questões por concurso', () => {
     expect(page.questions()?.total).not.toBe(99);
     fixture.destroy();
   });
+
+  it('abre painel Revisar/Editar para questão IA com relatos, rastreabilidade somente-leitura e salva via PUT', async () => {
+    const aiDetail = {
+      id: 'q-ai-1', contestId: 'one', version: 1, available: false, origin: 'AiGenerated' as const,
+      statement: 'Enunciado IA original com problema.',
+      alternatives: [
+        { id: 'a1', position: 0, text: 'Opção A' },
+        { id: 'a2', position: 1, text: 'Opção B' },
+        { id: 'a3', position: 2, text: 'Opção C' },
+      ],
+      correctIndex: 1, correctAlternativeId: 'a2', topicIds: ['t1'],
+      board: 'VUNESP', exam: 'Concurso Um', role: 'Analista', year: 2026,
+      sourceUrl: null, answerSourceUrl: null, sourceReference: 'prompt:questions-v5-batch-review',
+      model: 'gpt-test', rationale: 'Explicação inicial.', createdAt: '2026-12-01T10:00:00Z',
+      reports: [{ id: 'r1', reason: 'Alternativa B ambígua.', createdAt: '2026-12-10T14:30:00Z' }],
+    };
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'Banca um' }] :
+      url === '/capabilities' ? { ai: true } :
+      url.startsWith('/topics') ? [{ id: 't1', name: 'Tema' }] :
+      url.startsWith('/questions/summary') ? { total: 1, available: 0, inReview: 1, previousExam: 0, aiGenerated: 1, boards: ['VUNESP'] } :
+      url === '/questions/q-ai-1' ? aiDetail :
+      url.startsWith('/questions') ? { items: [{ ...aiDetail, reportCount: 1 }], total: 1, page: 1 } : []));
+    api.put.mockResolvedValue({ ...aiDetail, version: 2, available: true });
+
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    root.querySelector<HTMLButtonElement>('[data-action="edit-question"]')!.click();
+    await fixture.whenStable(); fixture.detectChanges();
+
+    const editor = root.querySelector('.question-editor')!;
+    expect(editor).not.toBeNull();
+    expect(editor.textContent).toContain('Alternativa B ambígua.');
+    expect(editor.textContent).toContain('gpt-test');
+    expect(editor.textContent).toContain('prompt:questions-v5-batch-review');
+    // AiGenerated does NOT render editable sourceUrl/sourceReference or official confirmation
+    expect(editor.querySelector('[name="editSourceUrl"]')).toBeNull();
+    expect(editor.querySelector('[name="editOfficialConfirmed"]')).toBeNull();
+
+    page.editStatement = 'Enunciado IA corrigido e claro.';
+    page.editAvailable = true;
+    await page.saveEdit({ invalid: false } as NgForm);
+    fixture.detectChanges();
+
+    expect(api.put).toHaveBeenCalledWith('/questions/q-ai-1', expect.objectContaining({
+      statement: 'Enunciado IA corrigido e claro.',
+      available: true,
+      officialAnswerConfirmed: false,
+      topicIds: ['t1'],
+    }));
+    expect(page.editing()).toBeNull();
+    expect(page.success()).toContain('atualizada');
+    fixture.destroy();
+  });
+
+  it('exige confirmação de gabarito oficial em concurso anterior, executa exclusão em 2 passos e descarta detalhe atrasado', async () => {
+    const prevDetail = {
+      id: 'q-prev-1', contestId: 'one', version: 1, available: false, origin: 'PreviousExam' as const,
+      statement: 'Enunciado oficial de concurso anterior.',
+      alternatives: [
+        { id: 'a1', position: 0, text: 'Opção A' },
+        { id: 'a2', position: 1, text: 'Opção B' },
+      ],
+      correctIndex: 0, correctAlternativeId: 'a1', topicIds: ['t1'],
+      board: 'FGV', exam: 'Tribunal', role: 'Analista', year: 2025,
+      sourceUrl: 'https://conhecimento.fgv.br/prova', answerSourceUrl: null, sourceReference: 'Caderno 1 Q5',
+      model: null, rationale: null, createdAt: '2026-12-01T10:00:00Z',
+      reports: [{ id: 'r1', reason: 'Gabarito alterado após recurso.', createdAt: '2026-12-12T09:00:00Z' }],
+    };
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'Banca um' }, { id: 'two', title: 'Concurso dois', board: 'Banca dois' }] :
+      url === '/capabilities' ? { ai: true } :
+      url.startsWith('/topics') ? [{ id: 't1', name: 'Tema' }] :
+      url.startsWith('/questions/summary') ? { total: 1, available: 0, inReview: 1, previousExam: 1, aiGenerated: 0, boards: ['FGV'] } :
+      url === '/questions/q-prev-1' ? prevDetail :
+      url.startsWith('/questions') ? { items: [{ ...prevDetail, reportCount: 1 }], total: 1, page: 1 } : []));
+    api.put.mockResolvedValue({ ...prevDetail, available: true, version: 2 });
+
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+
+    await page.openEditor('q-prev-1');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editor = fixture.nativeElement.querySelector('.question-editor') as HTMLElement;
+    expect(editor.querySelector('[name="editSourceUrl"]')).not.toBeNull();
+    expect(editor.querySelector('[name="editSourceReference"]')).not.toBeNull();
+
+    // Toggling available checkbox triggers needsOfficialConfirmation()
+    const availableBox = editor.querySelector<HTMLInputElement>('[name="editAvailable"]')!;
+    availableBox.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.editAvailable).toBe(true);
+    expect(page.needsOfficialConfirmation()).toBe(true);
+    expect(editor.querySelector('[name="editOfficialConfirmed"]')).not.toBeNull();
+
+    // Two-step delete: request -> cancel does NOT call delete; request -> confirm calls DELETE
+    editor.querySelector<HTMLButtonElement>('[data-action="request-delete"]')!.click();
+    fixture.detectChanges();
+    expect(editor.textContent).toContain('histórico de tentativas');
+    editor.querySelector<HTMLButtonElement>('[data-action="cancel-delete"]')!.click();
+    fixture.detectChanges();
+    expect(api.delete).not.toHaveBeenCalled();
+
+    editor.querySelector<HTMLButtonElement>('[data-action="request-delete"]')!.click();
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('[data-action="confirm-delete"]')!.click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(api.delete).toHaveBeenCalledWith('/questions/q-prev-1');
+    expect(page.editing()).toBeNull();
+
+    // Stale detail guard (Review Focus #5): slow openEditor discarded after contest change
+    let resolveDetail!: (value: unknown) => void;
+    api.get.mockImplementationOnce(() => new Promise(r => { resolveDetail = r; }));
+    const slowOpen = page.openEditor('q-prev-1');
+    TestBed.inject(Contests).choose('two');
+    await page.changeContest();
+    resolveDetail(prevDetail);
+    await slowOpen;
+    expect(page.editing()).toBeNull();
+    fixture.destroy();
+  });
 });

@@ -11,6 +11,7 @@ import {
   QuestionDetail,
   QuestionStatusFilter,
   Topic,
+  UpdateQuestionPayload,
 } from '../core/models';
 import { JobsPanel } from '../shared/jobs';
 import { Contests } from '../core/contests';
@@ -42,7 +43,26 @@ export class QuestionsPage {
   togglingId = signal<string | null>(null);
   loadingDetailId = signal<string | null>(null);
   editing = signal<QuestionDetail | null>(null);
+  savingEdit = signal(false);
+  deletingEdit = signal(false);
+  confirmDelete = signal(false);
+  editError = signal('');
   ai = signal(false);
+
+  // Edit form fields
+  editStatement = '';
+  editAlternatives: string[] = [];
+  editCorrectIndex = 0;
+  editTopicIds: string[] = [];
+  editBoard = '';
+  editExam = '';
+  editRole = '';
+  editYear: number | null = null;
+  editSourceUrl = '';
+  editSourceReference = '';
+  editRationale = '';
+  editAvailable = true;
+  editOfficialConfirmed = false;
 
   // List filters
   filterStatus = signal<QuestionStatusFilter>('all');
@@ -159,14 +179,13 @@ export class QuestionsPage {
 
   select(tab: 'list' | 'import' | 'generate' | 'research'): void {
     this.tab.set(tab);
+    if (tab !== 'list') this.closeEditor();
     this.error.set('');
     this.success.set('');
   }
 
   async changeContest(): Promise<void> {
-    ++this.detailRequest;
-    this.editing.set(null);
-    this.loadingDetailId.set(null);
+    this.closeEditor();
     this.topicId = '';
     this.allTopics = false;
     this.board = this.contests.selected()?.board ?? '';
@@ -210,16 +229,144 @@ export class QuestionsPage {
     const request = ++this.detailRequest;
     const contestId = this.contests.id();
     this.loadingDetailId.set(id);
+    this.editError.set('');
+    this.confirmDelete.set(false);
     this.error.set('');
     this.success.set('');
     try {
       const detail = await this.api.get<QuestionDetail>('/questions/' + id);
       if (request !== this.detailRequest || contestId !== this.contests.id()) return;
+      this.editStatement = detail.statement;
+      this.editAlternatives = detail.alternatives.map((a) => a.text);
+      this.editCorrectIndex = detail.correctIndex;
+      this.editTopicIds = [...detail.topicIds];
+      this.editBoard = detail.board;
+      this.editExam = detail.exam;
+      this.editRole = detail.role;
+      this.editYear = detail.year;
+      this.editSourceUrl = detail.sourceUrl ?? '';
+      this.editSourceReference = detail.sourceReference ?? '';
+      this.editRationale = detail.rationale ?? '';
+      this.editAvailable = detail.available;
+      this.editOfficialConfirmed = false;
       this.editing.set(detail);
     } catch (e) {
       if (request === this.detailRequest && contestId === this.contests.id()) this.error.set(message(e));
     } finally {
       if (request === this.detailRequest) this.loadingDetailId.set(null);
+    }
+  }
+
+  closeEditor(): void {
+    ++this.detailRequest;
+    this.editing.set(null);
+    this.loadingDetailId.set(null);
+    this.confirmDelete.set(false);
+    this.editError.set('');
+  }
+
+  toggleEditTopic(id: string): void {
+    this.editTopicIds = this.editTopicIds.includes(id)
+      ? this.editTopicIds.filter((x) => x !== id)
+      : [...this.editTopicIds, id];
+  }
+
+  addEditOption(): void {
+    if (this.editAlternatives.length < 6) this.editAlternatives.push('');
+  }
+
+  removeEditOption(): void {
+    if (this.editAlternatives.length > 2) {
+      this.editAlternatives.pop();
+      if (this.editCorrectIndex >= this.editAlternatives.length) this.editCorrectIndex = 0;
+    }
+  }
+
+  needsOfficialConfirmation(): boolean {
+    const detail = this.editing();
+    if (!detail || detail.origin !== 'PreviousExam') return false;
+    if (!detail.available && this.editAvailable) return true;
+    if (this.editStatement !== detail.statement) return true;
+    if (this.editCorrectIndex !== detail.correctIndex) return true;
+    if (this.editAlternatives.length !== detail.alternatives.length) return true;
+    return this.editAlternatives.some((text, idx) => text !== detail.alternatives[idx]?.text);
+  }
+
+  async saveEdit(form: NgForm): Promise<void> {
+    const detail = this.editing();
+    if (!detail || form.invalid || this.savingEdit() || this.deletingEdit()) return;
+    if (!this.editTopicIds.length) {
+      this.editError.set('Selecione ao menos um tema do concurso.');
+      return;
+    }
+    if (this.needsOfficialConfirmation() && !this.editOfficialConfirmed) {
+      this.editError.set('Confirme o enunciado e o gabarito na fonte oficial antes de salvar alterações ou reativar.');
+      return;
+    }
+    this.savingEdit.set(true);
+    this.editError.set('');
+    this.error.set('');
+    this.success.set('');
+    try {
+      const payload: UpdateQuestionPayload = {
+        statement: this.editStatement,
+        alternatives: this.editAlternatives,
+        correctIndex: this.editCorrectIndex,
+        topicIds: this.editTopicIds,
+        board: this.editBoard,
+        exam: this.editExam,
+        role: this.editRole,
+        year: this.editYear,
+        sourceUrl: detail.origin === 'PreviousExam' ? this.editSourceUrl : null,
+        sourceReference: detail.origin === 'PreviousExam' ? this.editSourceReference : null,
+        rationale: this.editRationale.trim() || null,
+        available: this.editAvailable,
+        officialAnswerConfirmed: this.editOfficialConfirmed,
+      };
+      const updated = await this.api.put<QuestionDetail>('/questions/' + detail.id, payload);
+      const wasInReview = !detail.available && updated.available;
+      this.closeEditor();
+      await Promise.all([this.loadSummary(), this.load(this.questions()?.page ?? 1), this.refreshTopics()]);
+      this.success.set(
+        wasInReview
+          ? `Questão atualizada e reativada (v${updated.version}).`
+          : `Questão atualizada com sucesso (v${updated.version}).`,
+      );
+    } catch (e) {
+      this.editError.set(message(e));
+    } finally {
+      this.savingEdit.set(false);
+    }
+  }
+
+  requestDelete(): void {
+    this.confirmDelete.set(true);
+    this.editError.set('');
+  }
+
+  cancelDelete(): void {
+    this.confirmDelete.set(false);
+  }
+
+  async confirmDeleteQuestion(): Promise<void> {
+    const detail = this.editing();
+    if (!detail || this.deletingEdit() || this.savingEdit()) return;
+    this.deletingEdit.set(true);
+    this.editError.set('');
+    this.error.set('');
+    this.success.set('');
+    try {
+      const currentPage = this.questions()?.page ?? 1;
+      const itemsOnPage = this.questions()?.items.length ?? 0;
+      const nextPage = currentPage > 1 && itemsOnPage <= 1 ? currentPage - 1 : currentPage;
+      await this.api.delete('/questions/' + detail.id);
+      this.closeEditor();
+      await Promise.all([this.loadSummary(), this.load(nextPage), this.refreshTopics()]);
+      this.success.set('Questão excluída definitivamente. O histórico de sessões anteriores foi preservado.');
+    } catch (e) {
+      this.editError.set(message(e));
+    } finally {
+      this.deletingEdit.set(false);
     }
   }
 

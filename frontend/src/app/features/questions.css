@@ -63,6 +63,90 @@
   background: #fdf2e6;
   color: #8f4700;
 }
+.question-editor {
+  margin-bottom: 18px;
+  border-color: var(--green, #194c3d);
+}
+.editor-meta {
+  margin: 8px 0 14px;
+}
+.editor-reports {
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: #fdf6ef;
+  border: 1px solid #f0d7be;
+}
+.editor-reports h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.editor-reports ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.editor-reports p {
+  margin: 2px 0 0;
+}
+.editor-topics {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+.editor-topics legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 6px;
+}
+.editor-topic-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px 14px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.official-confirm-box {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f3f6ed;
+  border: 1px solid #c9d8be;
+}
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.danger-link {
+  margin-left: auto;
+  color: #a62b1f;
+}
+.delete-confirm-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #fdf2f0;
+  border: 1px solid #e7b5ae;
+}
+.delete-confirm-box p {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.delete-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.button.danger {
+  background: #a62b1f;
+  color: #fff;
+  border-color: #a62b1f;
+}
 @media (max-width: 900px) {
   .question-filters {
     grid-template-columns: 1fr 1fr;

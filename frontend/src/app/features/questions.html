@@ -27,6 +27,205 @@
 } @if (success()) {
 <p class="alert success" role="status">{{success()}}</p>
 } @if (tab() === 'list') {
+@if (editing(); as detail) {
+<section class="card question-editor" aria-label="Revisar e editar questão">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">REVISAR E EDITAR · VERSÃO {{detail.version}}</span>
+      <h2>Revisão da questão</h2>
+    </div>
+    <button type="button" class="text-button" [disabled]="savingEdit() || deletingEdit()" (click)="closeEditor()">Fechar ×</button>
+  </div>
+  <div class="question-meta editor-meta">
+    <app-origin-badge [origin]="detail.origin" />
+    @if (!detail.available) {
+    <span class="badge failed">Em revisão</span>
+    } @else {
+    <span class="badge neutral">Disponível</span>
+    }
+    @if (detail.origin === 'AiGenerated' && (detail.model || detail.sourceReference)) {
+    <span class="muted">
+      Rastreabilidade: {{detail.model || 'IA'}}{{detail.sourceReference ? ' · ' + detail.sourceReference : ''}}
+    </span>
+    }
+  </div>
+  @if (detail.reports.length) {
+  <div class="editor-reports" aria-label="Relatos registrados">
+    <h3>Relatos registrados ({{detail.reports.length}})</h3>
+    <ul>
+      @for (report of detail.reports; track report.id) {
+      <li>
+        <small class="muted">{{report.createdAt | date:'dd/MM/yyyy · HH:mm'}}</small>
+        <p>{{report.reason}}</p>
+      </li>
+      }
+    </ul>
+  </div>
+  }
+  @if (editError()) {
+  <p class="alert error" role="alert">{{editError()}}</p>
+  }
+  <form #editForm="ngForm" (ngSubmit)="saveEdit(editForm)" class="editor-form">
+    <label>
+      Enunciado
+      <textarea
+        name="editStatement"
+        [(ngModel)]="editStatement"
+        required
+        minlength="10"
+        maxlength="20000"
+        rows="4"
+      ></textarea>
+    </label>
+    <div class="section-heading">
+      <h3>Alternativas</h3>
+      <div>
+        <button type="button" class="text-button" [disabled]="editAlternatives.length <= 2" (click)="removeEditOption()">Remover</button>
+        <button type="button" class="text-button" [disabled]="editAlternatives.length >= 6" (click)="addEditOption()">Adicionar ＋</button>
+      </div>
+    </div>
+    @for (option of editAlternatives; track $index; let i = $index) {
+    <label class="option-input">
+      <span>{{'ABCDEF'[i]}}</span>
+      <input
+        [name]="'editAlternative' + i"
+        [(ngModel)]="editAlternatives[i]"
+        required
+        maxlength="5000"
+        [attr.aria-label]="'Alternativa ' + 'ABCDEF'[i]"
+      />
+    </label>
+    }
+    <div class="form-grid">
+      <label>
+        Gabarito
+        <select name="editCorrectIndex" [(ngModel)]="editCorrectIndex">
+          @for (option of editAlternatives; track $index; let i = $index) {
+          <option [ngValue]="i">Alternativa {{'ABCDEF'[i]}}</option>
+          }
+        </select>
+      </label>
+      <label>
+        Banca
+        <input name="editBoard" [(ngModel)]="editBoard" [required]="detail.origin === 'PreviousExam'" maxlength="150" />
+      </label>
+      <label>
+        Concurso
+        <input name="editExam" [(ngModel)]="editExam" [required]="detail.origin === 'PreviousExam'" maxlength="300" />
+      </label>
+      <label>
+        Cargo
+        <span class="optional">opcional</span>
+        <input name="editRole" [(ngModel)]="editRole" maxlength="300" />
+      </label>
+      <label>
+        Ano
+        <span class="optional">opcional</span>
+        <input type="number" name="editYear" [(ngModel)]="editYear" min="1900" max="2100" />
+      </label>
+    </div>
+    @if (detail.origin === 'PreviousExam') {
+    <div class="form-grid">
+      <label>
+        Link da fonte oficial
+        <input type="url" name="editSourceUrl" [(ngModel)]="editSourceUrl" required pattern="https://.*" />
+      </label>
+      <label>
+        Referência da questão
+        <input name="editSourceReference" [(ngModel)]="editSourceReference" required maxlength="300" />
+      </label>
+    </div>
+    }
+    <fieldset class="editor-topics">
+      <legend>Temas vinculados</legend>
+      <div class="editor-topic-list">
+        @for (t of topics(); track t.id) {
+        <label class="checkbox-label">
+          <input
+            type="checkbox"
+            [checked]="editTopicIds.includes(t.id)"
+            (change)="toggleEditTopic(t.id)"
+          />
+          <span>{{t.name}}</span>
+        </label>
+        }
+      </div>
+    </fieldset>
+    <label>
+      Explicação preparada
+      <span class="optional">opcional · até 20.000 caracteres</span>
+      <textarea
+        name="editRationale"
+        [(ngModel)]="editRationale"
+        maxlength="20000"
+        rows="4"
+      ></textarea>
+    </label>
+    <label class="checkbox-label">
+      <input type="checkbox" name="editAvailable" [(ngModel)]="editAvailable" />
+      <span>Questão disponível para estudo</span>
+    </label>
+    @if (needsOfficialConfirmation()) {
+    <label class="checkbox-label official-confirm-box">
+      <input type="checkbox" name="editOfficialConfirmed" [(ngModel)]="editOfficialConfirmed" />
+      <span>Conferi o enunciado e o gabarito na fonte oficial.</span>
+    </label>
+    }
+    <div class="editor-actions">
+      <button
+        type="submit"
+        class="button primary"
+        data-action="save-edit"
+        [attr.aria-busy]="savingEdit()"
+        [disabled]="editForm.invalid || savingEdit() || deletingEdit() || !editTopicIds.length || (needsOfficialConfirmation() && !editOfficialConfirmed)"
+      >
+        {{savingEdit() ? 'Salvando…' : !detail.available && editAvailable ? 'Salvar e reativar' : 'Salvar alterações'}}
+      </button>
+      <button type="button" class="button ghost" [disabled]="savingEdit() || deletingEdit()" (click)="closeEditor()">Cancelar</button>
+      @if (!confirmDelete()) {
+      <button
+        type="button"
+        class="text-button danger-link"
+        data-action="request-delete"
+        [disabled]="savingEdit() || deletingEdit()"
+        (click)="requestDelete()"
+      >
+        Excluir questão
+      </button>
+      }
+    </div>
+    @if (confirmDelete()) {
+    <div class="delete-confirm-box" role="alert">
+      <p>
+        <strong>Confirmar exclusão definitiva?</strong> Esta questão e seus relatos serão removidos do banco.
+        O histórico de tentativas já respondidas em sessões anteriores será preservado.
+      </p>
+      <div class="delete-confirm-actions">
+        <button
+          type="button"
+          class="button danger"
+          data-action="confirm-delete"
+          [attr.aria-busy]="deletingEdit()"
+          [disabled]="deletingEdit()"
+          (click)="confirmDeleteQuestion()"
+        >
+          {{deletingEdit() ? 'Excluindo…' : 'Confirmar exclusão'}}
+        </button>
+        <button
+          type="button"
+          class="button ghost"
+          data-action="cancel-delete"
+          [disabled]="deletingEdit()"
+          (click)="cancelDelete()"
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+    }
+  </form>
+</section>
+}
 <section class="card">
   <div class="section-heading">
     <div>
