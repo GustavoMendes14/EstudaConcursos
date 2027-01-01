@@ -19,7 +19,9 @@ public sealed class ControllerRoutesTests
         string[] expected = [
             "GET /api/auth/csrf", "POST /api/auth/register", "POST /api/auth/login", "GET /api/auth/me", "POST /api/auth/logout",
             "GET /api/capabilities", "GET /api/topics", "POST /api/topics", "PUT /api/topics/{id:guid}",
-            "GET /api/questions", "GET /api/questions/summary", "POST /api/questions/import", "POST /api/questions/generate", "POST /api/questions/research",
+            "GET /api/questions", "GET /api/questions/summary", "GET /api/questions/{id:guid}", "PUT /api/questions/{id:guid}",
+            "POST /api/questions/{id:guid}/availability", "DELETE /api/questions/{id:guid}",
+            "POST /api/questions/import", "POST /api/questions/generate", "POST /api/questions/research",
             "POST /api/questions/{id:guid}/reports", "GET /api/study/summary", "POST /api/study/sessions", "GET /api/study/sessions/{id:guid}",
             "POST /api/study/sessions/{sessionId:guid}/items/{itemId:guid}/answer",
             "POST /api/study/sessions/{sessionId:guid}/items/{itemId:guid}/explanation",

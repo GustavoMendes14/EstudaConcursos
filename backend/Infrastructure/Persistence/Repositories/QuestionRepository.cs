@@ -23,6 +23,14 @@ public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
     }
     public Task<Question?> FindAsync(string userId, Guid id, CancellationToken ct) =>
         db.Questions.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == id, ct);
+    public Task<Question?> FindDetailedAsync(string userId, Guid id, CancellationToken ct) =>
+        db.Questions.Include(x => x.Alternatives).Include(x => x.Topics).AsSingleQuery()
+            .SingleOrDefaultAsync(x => x.UserId == userId && x.Id == id, ct);
+    public async Task<IReadOnlyList<QuestionReport>> ListReportsAsync(string userId, Guid questionId, CancellationToken ct) =>
+        await db.Reports.AsNoTracking()
+            .Where(x => x.UserId == userId && x.QuestionId == questionId)
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
     public Task<Question?> FindByFingerprintAsync(string userId, string fingerprint, CancellationToken ct, Guid? contestId = null) =>
         db.Questions.Include(x => x.Topics).Include(x => x.Alternatives).FirstOrDefaultAsync(x => x.UserId == userId && x.ContestId == contestId && x.Fingerprint == fingerprint, ct);
     public async Task<PageResponse<QuestionSummary>> ListAsync(string userId, int page, CancellationToken ct, Guid? contestId = null,
@@ -141,5 +149,8 @@ public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
         return query;
     }
     public void Add(Question question) => db.Questions.Add(question);
+    public void Remove(Question question) => db.Questions.Remove(question);
+    public void AddAlternative(Alternative alternative) => db.Set<Alternative>().Add(alternative);
+    public void RemoveAlternative(Alternative alternative) => db.Set<Alternative>().Remove(alternative);
     public void AddReport(QuestionReport report) => db.Reports.Add(report);
 }

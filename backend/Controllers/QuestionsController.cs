@@ -16,6 +16,21 @@ public sealed class QuestionsController(QuestionService questions, AiWorkflows a
     [HttpGet("summary")]
     public async Task<ActionResult<QuestionBankSummaryResponse>> Summary(CancellationToken ct, [FromQuery] Guid? contestId = null) =>
         Ok(await questions.Summary(UserId, contestId, ct));
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<QuestionDetailResponse>> Get(Guid id, CancellationToken ct) =>
+        Ok(await questions.Get(UserId, id, ct));
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<QuestionDetailResponse>> Update(Guid id, [FromBody] UpdateQuestionInput input, CancellationToken ct) =>
+        Ok(await questions.Update(UserId, id, input, ct));
+    [HttpPost("{id:guid}/availability")]
+    public async Task<ActionResult<QuestionSummary>> SetAvailability(Guid id, [FromBody] SetQuestionAvailabilityInput input, CancellationToken ct) =>
+        Ok(await questions.SetAvailability(UserId, id, input, ct));
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await questions.Delete(UserId, id, ct);
+        return NoContent();
+    }
     [HttpPost("import")]
     public async Task<ActionResult<IdResponse>> Import([FromBody] ImportQuestionInput input, CancellationToken ct) =>
         Ok(new IdResponse((await questions.Import(UserId, input, ct)).Id));
