@@ -22,6 +22,9 @@ export class Api {
   put<T>(url: string, body: unknown): Promise<T> {
     return this.send(this.http.put<T>('/api' + url, body));
   }
+  delete<T = void>(url: string): Promise<T> {
+    return this.send(this.http.delete<T>('/api' + url));
+  }
   private async send<T>(request: Observable<T>): Promise<T> {
     try {
       return await firstValueFrom(request);

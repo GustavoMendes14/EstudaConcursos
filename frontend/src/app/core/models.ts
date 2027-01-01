@@ -96,6 +96,60 @@ export interface Question {
   sourceUrl: string | null;
   available: boolean;
   topicIds: string[];
+  version?: number;
+  reportCount?: number;
+}
+export type QuestionStatusFilter = 'all' | 'available' | 'review';
+export interface QuestionBankSummary {
+  total: number;
+  available: number;
+  inReview: number;
+  previousExam: number;
+  aiGenerated: number;
+  boards: string[];
+}
+export interface QuestionReportItem {
+  id: string;
+  reason: string;
+  createdAt: string;
+}
+export interface QuestionDetail {
+  id: string;
+  contestId: string | null;
+  version: number;
+  available: boolean;
+  origin: Origin;
+  statement: string;
+  alternatives: { id: string; position: number; text: string }[];
+  correctIndex: number;
+  correctAlternativeId: string;
+  topicIds: string[];
+  board: string;
+  exam: string;
+  role: string;
+  year: number | null;
+  sourceUrl: string | null;
+  answerSourceUrl: string | null;
+  sourceReference: string | null;
+  model: string | null;
+  rationale: string | null;
+  createdAt: string;
+  reports: QuestionReportItem[];
+}
+export interface UpdateQuestionPayload {
+  statement: string;
+  alternatives: string[];
+  correctIndex: number;
+  topicIds: string[];
+  board: string;
+  exam: string;
+  role: string;
+  year: number | null;
+  sourceUrl: string | null;
+  sourceReference: string | null;
+  rationale: string | null;
+  available: boolean;
+  officialAnswerConfirmed: boolean;
 }
 export interface Page<T> {
   items: T[];

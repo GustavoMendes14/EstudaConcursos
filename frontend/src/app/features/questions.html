@@ -29,34 +29,165 @@
 } @if (tab() === 'list') {
 <section class="card">
   <div class="section-heading">
-    <div><h2>Seu repertório de estudo</h2><p class="section-description">Cada questão mantém sua origem e a referência da prova.</p></div>
+    <div>
+      <h2>Seu repertório de estudo</h2>
+      <p class="section-description">Cada questão mantém sua origem e a referência da prova. O gabarito fica oculto na lista para evitar spoilers.</p>
+    </div>
     <button class="text-button" [disabled]="loadingPage() !== null" [attr.aria-busy]="loadingPage() === (questions()?.page ?? 1)" (click)="load(questions()?.page ?? 1)">{{loadingPage() !== null ? 'Atualizando banco…' : 'Atualizar banco ↻'}}</button>
   </div>
+  <div class="status-pills" role="group" aria-label="Filtrar por situação">
+    <button
+      type="button"
+      class="status-pill"
+      data-status-filter="all"
+      [class.selected]="filterStatus() === 'all'"
+      [attr.aria-pressed]="filterStatus() === 'all'"
+      [disabled]="loadingPage() !== null"
+      (click)="setStatusFilter('all')"
+    >
+      Todas
+      @if (summary(); as s) { <span class="count-chip">{{s.total}}</span> }
+    </button>
+    <button
+      type="button"
+      class="status-pill"
+      data-status-filter="available"
+      [class.selected]="filterStatus() === 'available'"
+      [attr.aria-pressed]="filterStatus() === 'available'"
+      [disabled]="loadingPage() !== null"
+      (click)="setStatusFilter('available')"
+    >
+      Disponíveis
+      @if (summary(); as s) { <span class="count-chip">{{s.available}}</span> }
+    </button>
+    <button
+      type="button"
+      class="status-pill"
+      data-status-filter="review"
+      [class.selected]="filterStatus() === 'review'"
+      [class.has-pending]="(summary()?.inReview ?? 0) > 0"
+      [attr.aria-pressed]="filterStatus() === 'review'"
+      [disabled]="loadingPage() !== null"
+      (click)="setStatusFilter('review')"
+    >
+      Em revisão
+      @if (summary(); as s) { <span class="count-chip">{{s.inReview}}</span> }
+    </button>
+  </div>
+  <form class="question-filters" (ngSubmit)="applyFilters()" aria-label="Filtros do banco de questões">
+    <label class="filter-search">
+      Buscar texto
+      <input
+        type="search"
+        name="filterQuery"
+        [(ngModel)]="filterQuery"
+        maxlength="200"
+        placeholder="Enunciado, concurso, banca ou referência"
+      />
+    </label>
+    <label>
+      Tema
+      <select name="filterTopicId" [(ngModel)]="filterTopicId" (ngModelChange)="applyFilters()">
+        <option value="">Todos os temas</option>
+        @for (t of topics(); track t.id) {
+        <option [value]="t.id">{{t.name}}</option>
+        }
+      </select>
+    </label>
+    <label>
+      Origem
+      <select name="filterOrigin" [(ngModel)]="filterOrigin" (ngModelChange)="applyFilters()">
+        <option value="all">Todas</option>
+        <option value="PreviousExam">Concurso anterior</option>
+        <option value="AiGenerated">Gerada por IA</option>
+      </select>
+    </label>
+    <label>
+      Banca
+      <input
+        type="text"
+        name="filterBoard"
+        [(ngModel)]="filterBoard"
+        list="bank-boards"
+        maxlength="150"
+        placeholder="Todas as bancas"
+      />
+      <datalist id="bank-boards">
+        @for (b of summary()?.boards ?? []; track b) {
+        <option [value]="b"></option>
+        }
+      </datalist>
+    </label>
+    <div class="filter-actions">
+      <button type="submit" class="button secondary small" [disabled]="loadingPage() !== null" [attr.aria-busy]="loadingPage() !== null">
+        Filtrar
+      </button>
+      @if (hasActiveFilters()) {
+      <button type="button" class="text-button" [disabled]="loadingPage() !== null" (click)="clearFilters()">
+        Limpar filtros
+      </button>
+      }
+    </div>
+  </form>
   @if (questions(); as page) { @for (q of page.items; track q.id) {
-  <article class="question-preview">
+  <article class="question-preview" [attr.data-question-id]="q.id">
     <div class="question-meta">
       <app-origin-badge [origin]="q.origin" />
       <span>{{q.board}}{{q.year ? ' · ' + q.year : ''}}</span>
+      @if ((q.version ?? 1) > 1) {
+      <span class="badge neutral">v{{q.version}}</span>
+      }
       @if (!q.available) {
       <span class="badge failed">Em revisão</span>
+      }
+      @if ((q.reportCount ?? 0) > 0) {
+      <span class="badge warn">{{q.reportCount}} {{q.reportCount === 1 ? 'relato' : 'relatos'}}</span>
       }
     </div>
     <h3>{{q.statement}}</h3>
     <p>{{q.exam}}</p>
-    @if (q.sourceUrl) {
-    <a class="text-link" [href]="q.sourceUrl" target="_blank" rel="noopener noreferrer">
-      Consultar fonte ↗
-    </a>
-    }
+    <div class="question-card-actions">
+      <button
+        type="button"
+        class="button ghost small"
+        data-action="edit-question"
+        [attr.aria-busy]="loadingDetailId() === q.id"
+        [disabled]="loadingDetailId() === q.id"
+        (click)="openEditor(q.id)"
+      >
+        {{loadingDetailId() === q.id ? 'Abrindo…' : q.available ? 'Revisar / Editar' : 'Revisar e corrigir'}}
+      </button>
+      <button
+        type="button"
+        class="text-button"
+        data-action="toggle-availability"
+        [attr.aria-busy]="togglingId() === q.id"
+        [disabled]="togglingId() !== null"
+        (click)="toggleAvailability(q)"
+      >
+        {{togglingId() === q.id ? 'Salvando…' : q.available ? 'Desativar' : 'Reativar'}}
+      </button>
+      @if (q.sourceUrl) {
+      <a class="text-link" [href]="q.sourceUrl" target="_blank" rel="noopener noreferrer">
+        Consultar fonte ↗
+      </a>
+      }
+    </div>
   </article>
   } @empty {
   <div class="empty-state">
     <span class="empty-symbol">▦</span>
+    @if (hasActiveFilters()) {
+    <h3>Nenhuma questão encontrada para esses filtros.</h3>
+    <p>Ajuste a busca, troque a situação ou limpe os filtros para ver todo o acervo do concurso.</p>
+    <button type="button" class="button secondary" (click)="clearFilters()">Limpar filtros</button>
+    } @else {
     <h3>Seu banco começa com a primeira questão.</h3>
     <p>Importe uma questão com gabarito oficial ou gere um desafio sobre um dos seus temas.</p>
     <button class="button secondary" (click)="select('import')">
       Adicionar primeira questão ＋
     </button>
+    }
   </div>
   } @if (page.total > 20) {
   <div class="pagination">
@@ -274,4 +405,4 @@
   </button>
 </form>
 }
-<app-jobs mode="questions" (questionsSaved)="load(questions()?.page ?? 1)" />
+<app-jobs mode="questions" (questionsSaved)="refreshAfterJobs()" />

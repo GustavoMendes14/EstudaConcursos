@@ -6,14 +6,17 @@ import { Api, Auth } from '../core/api';
 import { Contests } from '../core/contests';
 import { QuestionsPage } from './questions';
 describe('Questões por concurso', () => {
-  const api = { get: vi.fn(), post: vi.fn() };
+  const api = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() };
   beforeEach(async () => {
     vi.resetAllMocks(); localStorage.clear();
     api.get.mockImplementation((url: string) => Promise.resolve(
       url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'Banca um' }, { id: 'two', title: 'Concurso dois', board: 'Banca dois' }] :
       url === '/capabilities' ? { ai: true } : url.startsWith('/topics') ? [{ id: url.includes('two') ? 't2' : 't1', name: 'Tema' }] :
+      url.startsWith('/questions/summary') ? { total: 3, available: 2, inReview: 1, previousExam: 1, aiGenerated: 2, boards: ['FGV', 'VUNESP'] } :
       url.startsWith('/questions') ? { items: [], total: 0, page: 1 } : []));
     api.post.mockResolvedValue({ id: 'job' });
+    api.put.mockResolvedValue({});
+    api.delete.mockResolvedValue(undefined);
     await TestBed.configureTestingModule({ imports: [QuestionsPage], providers: [provideRouter([]), { provide: Api, useValue: api }] }).compileComponents();
   });
   it('envia concurso e quantidade por tema ao gerar para todos, com total visível', async () => {
@@ -116,6 +119,92 @@ describe('Questões por concurso', () => {
     TestBed.inject(Auth).user.set({ id: 'another-user', displayName: 'Outra pessoa', email: 'fixture@example.invalid' });
     fixture.detectChanges(); await fixture.whenStable();
     expect(contests.id()).toBe(''); expect(contests.items()).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('carrega resumo do banco, filtra por status com aria-pressed, texto, tema, origem e banca e limpa filtros', async () => {
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(api.get).toHaveBeenCalledWith('/questions/summary?contestId=one');
+    const reviewBtn = root.querySelector<HTMLButtonElement>('[data-status-filter="review"]')!;
+    const allBtn = root.querySelector<HTMLButtonElement>('[data-status-filter="all"]')!;
+    expect(allBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(reviewBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(reviewBtn.textContent).toContain('1');
+
+    reviewBtn.click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(reviewBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(api.get).toHaveBeenCalledWith('/questions?page=1&contestId=one&status=review');
+
+    page.filterQuery = 'licitação';
+    page.filterTopicId = 't1';
+    page.filterOrigin = 'PreviousExam';
+    page.filterBoard = 'VUNESP';
+    await page.applyFilters();
+    expect(api.get).toHaveBeenLastCalledWith('/questions?page=1&contestId=one&q=licita%C3%A7%C3%A3o&topicId=t1&origin=PreviousExam&board=VUNESP&status=review');
+
+    await page.clearFilters();
+    expect(page.filterStatus()).toBe('all');
+    expect(page.filterQuery).toBe('');
+    expect(page.filterTopicId).toBe('');
+    expect(page.filterOrigin).toBe('all');
+    expect(page.filterBoard).toBe('');
+    expect(api.get).toHaveBeenLastCalledWith('/questions?page=1&contestId=one');
+    fixture.destroy();
+  });
+
+  it('descarta respostas atrasadas de /questions e alterna disponibilidade para IA abrindo revisão para concurso anterior', async () => {
+    const aiQuestion = {
+      id: 'q-ai', contestId: 'one', statement: 'Questão IA v2 reportada.', origin: 'AiGenerated' as const,
+      board: 'VUNESP', exam: 'Exame', year: 2026, sourceUrl: null, available: false, topicIds: ['t1'],
+      version: 2, reportCount: 2,
+    };
+    const prevQuestion = {
+      id: 'q-prev', contestId: 'one', statement: 'Questão anterior em revisão.', origin: 'PreviousExam' as const,
+      board: 'FGV', exam: 'Exame', year: 2025, sourceUrl: 'https://fgv.br/p1', available: false, topicIds: ['t1'],
+      version: 1, reportCount: 1,
+    };
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'Banca um' }, { id: 'two', title: 'Concurso dois', board: 'Banca dois' }] :
+      url === '/capabilities' ? { ai: true } :
+      url.startsWith('/topics') ? [{ id: 't1', name: 'Tema' }] :
+      url.startsWith('/questions/summary') ? { total: 2, available: 0, inReview: 2, previousExam: 1, aiGenerated: 1, boards: ['FGV', 'VUNESP'] } :
+      url === '/questions/q-prev' ? {
+        ...prevQuestion, alternatives: [{ id: 'a', position: 0, text: 'A' }, { id: 'b', position: 1, text: 'B' }],
+        correctIndex: 0, correctAlternativeId: 'a', role: '', answerSourceUrl: null, sourceReference: 'Q1',
+        model: null, rationale: null, createdAt: '2026-12-01T10:00:00Z', reports: [{ id: 'r1', reason: 'Conferir', createdAt: '2026-12-02T10:00:00Z' }],
+      } :
+      url.startsWith('/questions') ? { items: [aiQuestion, prevQuestion], total: 2, page: 1 } : []));
+
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('v2');
+    expect(root.textContent).toContain('2 relatos');
+
+    // Quick reactivate on AiGenerated posts /availability
+    api.post.mockResolvedValueOnce({ ...aiQuestion, available: true });
+    await page.toggleAvailability(aiQuestion);
+    expect(api.post).toHaveBeenCalledWith('/questions/q-ai/availability', { available: true });
+
+    // Reactivate on PreviousExam in review does NOT post /availability directly — opens review panel (Review Focus #5)
+    api.post.mockClear();
+    await page.toggleAvailability(prevQuestion);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.get).toHaveBeenCalledWith('/questions/q-prev');
+
+    // Stale list response guard on contest change
+    let resolveStale!: (value: unknown) => void;
+    api.get.mockImplementationOnce(() => new Promise(r => { resolveStale = r; }));
+    const staleLoad = page.load(1);
+    TestBed.inject(Contests).choose('two');
+    await page.changeContest();
+    resolveStale({ items: [aiQuestion], total: 99, page: 1 });
+    await staleLoad;
+    expect(page.questions()?.total).not.toBe(99);
     fixture.destroy();
   });
 });
