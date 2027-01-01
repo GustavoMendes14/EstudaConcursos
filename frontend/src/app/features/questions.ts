@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
 import { Api, message } from '../core/api';
 import {
@@ -30,6 +30,8 @@ export class QuestionsPage {
   private listRequest = 0;
   private summaryRequest = 0;
   private detailRequest = 0;
+  private topicsRequest = 0;
+  private editorSection = viewChild<ElementRef<HTMLElement>>('editorSection');
 
   allTopics = false;
   topics = signal<Topic[]>([]);
@@ -89,6 +91,14 @@ export class QuestionsPage {
   confirmed = false;
 
   constructor() {
+    effect(() => {
+      const detail = this.editing();
+      const el = this.editorSection()?.nativeElement;
+      if (!detail || !el) return;
+      const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      el.focus?.({ preventScroll: true });
+    });
     void this.initialize();
   }
 
@@ -186,6 +196,8 @@ export class QuestionsPage {
 
   async changeContest(): Promise<void> {
     this.closeEditor();
+    const request = ++this.topicsRequest;
+    const contestId = this.contests.id();
     this.topicId = '';
     this.allTopics = false;
     this.board = this.contests.selected()?.board ?? '';
@@ -200,10 +212,12 @@ export class QuestionsPage {
     this.error.set('');
     this.success.set('');
     try {
-      this.topics.set(await this.api.get<Topic[]>('/topics' + this.contests.query()));
+      const loadedTopics = await this.api.get<Topic[]>('/topics' + this.contests.query());
+      if (request !== this.topicsRequest || contestId !== this.contests.id()) return;
+      this.topics.set(loadedTopics);
       await Promise.all([this.loadSummary(), this.load(1)]);
     } catch (e) {
-      this.error.set(message(e));
+      if (request === this.topicsRequest && contestId === this.contests.id()) this.error.set(message(e));
     }
   }
 
@@ -216,16 +230,18 @@ export class QuestionsPage {
   }
 
   async refreshTopics(): Promise<void> {
+    const request = ++this.topicsRequest;
     const contestId = this.contests.id();
     try {
       const result = await this.api.get<Topic[]>('/topics' + this.contests.query());
-      if (contestId === this.contests.id()) this.topics.set(result);
+      if (request === this.topicsRequest && contestId === this.contests.id()) this.topics.set(result);
     } catch {
       // Keep existing topics list on background refresh failure
     }
   }
 
-  async openEditor(id: string): Promise<void> {
+  async openEditor(id: string, reactivate = false): Promise<void> {
+    if (this.savingEdit() || this.deletingEdit()) return;
     const request = ++this.detailRequest;
     const contestId = this.contests.id();
     this.loadingDetailId.set(id);
@@ -247,7 +263,7 @@ export class QuestionsPage {
       this.editSourceUrl = detail.sourceUrl ?? '';
       this.editSourceReference = detail.sourceReference ?? '';
       this.editRationale = detail.rationale ?? '';
-      this.editAvailable = detail.available;
+      this.editAvailable = reactivate ? true : detail.available;
       this.editOfficialConfirmed = false;
       this.editing.set(detail);
     } catch (e) {
@@ -303,6 +319,8 @@ export class QuestionsPage {
       this.editError.set('Confirme o enunciado e o gabarito na fonte oficial antes de salvar alterações ou reativar.');
       return;
     }
+    const contestId = this.contests.id();
+    const request = this.detailRequest;
     this.savingEdit.set(true);
     this.editError.set('');
     this.error.set('');
@@ -324,16 +342,18 @@ export class QuestionsPage {
         officialAnswerConfirmed: this.editOfficialConfirmed,
       };
       const updated = await this.api.put<QuestionDetail>('/questions/' + detail.id, payload);
+      if (contestId !== this.contests.id() || request !== this.detailRequest) return;
       const wasInReview = !detail.available && updated.available;
       this.closeEditor();
       await Promise.all([this.loadSummary(), this.load(this.questions()?.page ?? 1), this.refreshTopics()]);
+      if (contestId !== this.contests.id()) return;
       this.success.set(
         wasInReview
           ? `Questão atualizada e reativada (v${updated.version}).`
           : `Questão atualizada com sucesso (v${updated.version}).`,
       );
     } catch (e) {
-      this.editError.set(message(e));
+      if (contestId === this.contests.id() && request === this.detailRequest) this.editError.set(message(e));
     } finally {
       this.savingEdit.set(false);
     }
@@ -351,6 +371,8 @@ export class QuestionsPage {
   async confirmDeleteQuestion(): Promise<void> {
     const detail = this.editing();
     if (!detail || this.deletingEdit() || this.savingEdit()) return;
+    const contestId = this.contests.id();
+    const request = this.detailRequest;
     this.deletingEdit.set(true);
     this.editError.set('');
     this.error.set('');
@@ -360,35 +382,40 @@ export class QuestionsPage {
       const itemsOnPage = this.questions()?.items.length ?? 0;
       const nextPage = currentPage > 1 && itemsOnPage <= 1 ? currentPage - 1 : currentPage;
       await this.api.delete('/questions/' + detail.id);
+      if (contestId !== this.contests.id() || request !== this.detailRequest) return;
       this.closeEditor();
       await Promise.all([this.loadSummary(), this.load(nextPage), this.refreshTopics()]);
+      if (contestId !== this.contests.id()) return;
       this.success.set('Questão excluída definitivamente. O histórico de sessões anteriores foi preservado.');
     } catch (e) {
-      this.editError.set(message(e));
+      if (contestId === this.contests.id() && request === this.detailRequest) this.editError.set(message(e));
     } finally {
       this.deletingEdit.set(false);
     }
   }
 
   async toggleAvailability(q: Question): Promise<void> {
-    if (this.togglingId()) return;
+    if (this.togglingId() || this.savingEdit() || this.deletingEdit()) return;
     if (!q.available && q.origin === 'PreviousExam') {
-      await this.openEditor(q.id);
+      await this.openEditor(q.id, true);
       return;
     }
+    const contestId = this.contests.id();
     this.togglingId.set(q.id);
     this.error.set('');
     this.success.set('');
     try {
       await this.api.post<Question>('/questions/' + q.id + '/availability', { available: !q.available });
+      if (contestId !== this.contests.id()) return;
+      await Promise.all([this.loadSummary(), this.load(this.questions()?.page ?? 1), this.refreshTopics()]);
+      if (contestId !== this.contests.id()) return;
       this.success.set(
         q.available
           ? 'Questão marcada como Em revisão e retirada das novas sessões.'
           : 'Questão reativada e disponível para estudo.',
       );
-      await Promise.all([this.loadSummary(), this.load(this.questions()?.page ?? 1), this.refreshTopics()]);
     } catch (e) {
-      this.error.set(message(e));
+      if (contestId === this.contests.id()) this.error.set(message(e));
     } finally {
       this.togglingId.set(null);
     }

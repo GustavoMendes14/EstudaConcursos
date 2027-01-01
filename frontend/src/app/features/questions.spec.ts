@@ -190,11 +190,17 @@ describe('Questões por concurso', () => {
     await page.toggleAvailability(aiQuestion);
     expect(api.post).toHaveBeenCalledWith('/questions/q-ai/availability', { available: true });
 
-    // Reactivate on PreviousExam in review does NOT post /availability directly — opens review panel (Review Focus #5)
+    // Reactivate on PreviousExam in review does NOT post /availability directly — opens review panel pre-armed for reactivation (Review Focus #5)
     api.post.mockClear();
     await page.toggleAvailability(prevQuestion);
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(api.post).not.toHaveBeenCalled();
     expect(api.get).toHaveBeenCalledWith('/questions/q-prev');
+    expect(page.editAvailable).toBe(true);
+    expect(page.needsOfficialConfirmation()).toBe(true);
+    expect(root.querySelector('[name="editOfficialConfirmed"]')).not.toBeNull();
+    expect(root.querySelector('[data-action="save-edit"]')?.textContent).toContain('Salvar e reativar');
 
     // Stale list response guard on contest change
     let resolveStale!: (value: unknown) => void;
@@ -330,6 +336,63 @@ describe('Questões por concurso', () => {
     resolveDetail(prevDetail);
     await slowOpen;
     expect(page.editing()).toBeNull();
+    fixture.destroy();
+  });
+
+  it('move o foco acessível para o painel de edição ao abrir e protege tópicos e salvamento contra trocas rápidas de concurso', async () => {
+    const aiDetail = {
+      id: 'q-focus', contestId: 'one', version: 1, available: true, origin: 'AiGenerated' as const,
+      statement: 'Questão para testar foco acessível e corrida de estado.',
+      alternatives: [{ id: 'a1', position: 0, text: 'Opção A' }, { id: 'a2', position: 1, text: 'Opção B' }],
+      correctIndex: 0, correctAlternativeId: 'a1', topicIds: ['t1'],
+      board: 'VUNESP', exam: 'Concurso Um', role: '', year: 2026,
+      sourceUrl: null, answerSourceUrl: null, sourceReference: 'prompt:focus',
+      model: 'gpt-test', rationale: 'Explicação.', createdAt: '2026-12-01T10:00:00Z',
+      reports: [],
+    };
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'Banca um' }, { id: 'two', title: 'Concurso dois', board: 'Banca dois' }] :
+      url === '/capabilities' ? { ai: true } :
+      url.startsWith('/topics?contestId=one') ? [{ id: 't1', name: 'Tema Um' }] :
+      url.startsWith('/topics?contestId=two') ? [{ id: 't2', name: 'Tema Dois' }] :
+      url.startsWith('/questions/summary') ? { total: 1, available: 1, inReview: 0, previousExam: 0, aiGenerated: 1, boards: ['VUNESP'] } :
+      url === '/questions/q-focus' ? aiDetail :
+      url.startsWith('/questions') ? { items: [{ ...aiDetail, reportCount: 0 }], total: 1, page: 1 } : []));
+
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    await page.openEditor('q-focus');
+    await fixture.whenStable(); fixture.detectChanges();
+    const editor = root.querySelector<HTMLElement>('.question-editor')!;
+    expect(editor.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(editor);
+
+    // While saveEdit is pending, list edit/toggle buttons are disabled and contest change discards stale toast
+    let resolveSave!: (value: unknown) => void;
+    api.put.mockReturnValueOnce(new Promise(r => { resolveSave = r; }));
+    const pendingSave = page.saveEdit({ invalid: false } as NgForm);
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('[data-action="edit-question"]')!.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[data-action="toggle-availability"]')!.disabled).toBe(true);
+
+    // Switch contest while save is pending + verify stale /topics response is discarded
+    let resolveSlowTopics!: (value: unknown) => void;
+    const prevImpl = api.get.getMockImplementation()!;
+    api.get.mockImplementation((url: string) =>
+      url === '/topics?contestId=two' ? new Promise(r => { resolveSlowTopics = r; }) : prevImpl(url));
+    TestBed.inject(Contests).choose('two');
+    const slowContest = page.changeContest();
+    TestBed.inject(Contests).choose('one');
+    await page.changeContest();
+    resolveSlowTopics([{ id: 't2', name: 'Tema Dois Atrasado' }]);
+    await slowContest;
+    expect(page.topics().map(t => t.id)).toEqual(['t1']);
+
+    resolveSave({ ...aiDetail, version: 2 });
+    await pendingSave;
+    expect(page.success()).toBe('');
     fixture.destroy();
   });
 });

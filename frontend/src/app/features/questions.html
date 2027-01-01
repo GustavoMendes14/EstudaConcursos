@@ -28,7 +28,7 @@
 <p class="alert success" role="status">{{success()}}</p>
 } @if (tab() === 'list') {
 @if (editing(); as detail) {
-<section class="card question-editor" aria-label="Revisar e editar questão">
+<section #editorSection tabindex="-1" class="card question-editor" aria-label="Revisar e editar questão">
   <div class="section-heading">
     <div>
       <span class="eyebrow">REVISAR E EDITAR · VERSÃO {{detail.version}}</span>
@@ -351,7 +351,7 @@
         class="button ghost small"
         data-action="edit-question"
         [attr.aria-busy]="loadingDetailId() === q.id"
-        [disabled]="loadingDetailId() === q.id"
+        [disabled]="loadingDetailId() === q.id || savingEdit() || deletingEdit()"
         (click)="openEditor(q.id)"
       >
         {{loadingDetailId() === q.id ? 'Abrindo…' : q.available ? 'Revisar / Editar' : 'Revisar e corrigir'}}
@@ -361,7 +361,7 @@
         class="text-button"
         data-action="toggle-availability"
         [attr.aria-busy]="togglingId() === q.id"
-        [disabled]="togglingId() !== null"
+        [disabled]="togglingId() !== null || savingEdit() || deletingEdit()"
         (click)="toggleAvailability(q)"
       >
         {{togglingId() === q.id ? 'Salvando…' : q.available ? 'Desativar' : 'Reativar'}}
