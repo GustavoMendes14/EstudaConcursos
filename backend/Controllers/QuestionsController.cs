@@ -1,4 +1,5 @@
 using EstudaConcursos.Application;
+using EstudaConcursos.Domain;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 namespace EstudaConcursos.Controllers;
@@ -7,8 +8,14 @@ namespace EstudaConcursos.Controllers;
 public sealed class QuestionsController(QuestionService questions, AiWorkflows ai) : AuthenticatedController
 {
     [HttpGet]
-    public async Task<ActionResult<PageResponse<QuestionSummary>>> List([FromQuery] int? page, CancellationToken ct, [FromQuery] Guid? contestId = null) =>
-        Ok(await questions.List(UserId, page, ct, contestId));
+    public async Task<ActionResult<PageResponse<QuestionSummary>>> List(
+        [FromQuery] int? page, CancellationToken ct, [FromQuery] Guid? contestId = null,
+        [FromQuery] string? q = null, [FromQuery] Guid? topicId = null, [FromQuery] QuestionOrigin? origin = null,
+        [FromQuery] string? board = null, [FromQuery] string? status = null) =>
+        Ok(await questions.List(UserId, new(page, contestId, q, topicId, origin, board, status), ct));
+    [HttpGet("summary")]
+    public async Task<ActionResult<QuestionBankSummaryResponse>> Summary(CancellationToken ct, [FromQuery] Guid? contestId = null) =>
+        Ok(await questions.Summary(UserId, contestId, ct));
     [HttpPost("import")]
     public async Task<ActionResult<IdResponse>> Import([FromBody] ImportQuestionInput input, CancellationToken ct) =>
         Ok(new IdResponse((await questions.Import(UserId, input, ct)).Id));

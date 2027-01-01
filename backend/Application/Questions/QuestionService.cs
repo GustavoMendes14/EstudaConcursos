@@ -4,7 +4,8 @@ using EstudaConcursos.Application.Abstractions;
 using EstudaConcursos.Domain;
 namespace EstudaConcursos.Application;
 
-public sealed class QuestionService(IQuestionRepository repository, ITopicRepository topics, IUnitOfWork unitOfWork)
+public sealed class QuestionService(IQuestionRepository repository, ITopicRepository topics, IUnitOfWork unitOfWork,
+    TopicService? topicService = null, INoticeRepository? notices = null)
 {
     public Task<IReadOnlyList<QuestionGenerationReference>> GenerationReferences(string userId, Guid? contestId, CancellationToken ct) =>
         repository.GenerationReferencesAsync(userId, contestId, ct);
@@ -12,7 +13,55 @@ public sealed class QuestionService(IQuestionRepository repository, ITopicReposi
     public Task<IReadOnlyCollection<string>> GenerationStatementKeys(string userId, Guid? contestId, CancellationToken ct) =>
         repository.GenerationStatementKeysAsync(userId, contestId, ct);
     public Task<PageResponse<QuestionSummary>> List(string userId, int? page, CancellationToken ct, Guid? contestId = null) =>
-        repository.ListAsync(userId, Math.Clamp(page ?? 1, 1, 100000), ct, contestId);
+        List(userId, new QuestionListFilter(page, contestId), ct);
+
+    public async Task<PageResponse<QuestionSummary>> List(string userId, QuestionListFilter filter, CancellationToken ct)
+    {
+        await RequireContest(userId, filter.ContestId, ct);
+        if (filter.Origin.HasValue && !Enum.IsDefined(filter.Origin.Value))
+            throw new AppException(400, "Origem das questões inválida.");
+        bool? available = (filter.Status?.Trim().ToLowerInvariant()) switch
+        {
+            null or "" or "all" => null,
+            "available" => true,
+            "review" => false,
+            _ => throw new AppException(400, "Status inválido. Use all, available ou review.")
+        };
+        var query = filter.Query?.Trim();
+        if (query is { Length: > 200 })
+            throw new AppException(400, "Busca muito longa (máximo de 200 caracteres).");
+        var board = filter.Board?.Trim();
+        if (board is { Length: > 150 })
+            throw new AppException(400, "Filtro de banca muito longo (máximo de 150 caracteres).");
+        IReadOnlyCollection<Guid>? expandedTopicIds = null;
+        if (filter.TopicId.HasValue)
+        {
+            if (topicService is not null)
+                expandedTopicIds = await topicService.Expand(userId, [filter.TopicId.Value], ct, filter.ContestId);
+            else
+            {
+                var found = await topics.FindAsync(userId, filter.TopicId.Value, ct);
+                if (found is null || found.ContestId != filter.ContestId)
+                    throw new AppException(404, "Tema não encontrado.");
+                expandedTopicIds = [found.Id];
+            }
+        }
+        return await repository.ListAsync(
+            userId, Math.Clamp(filter.Page ?? 1, 1, 100000), ct, filter.ContestId,
+            expandedTopicIds, filter.Origin, available, query, board);
+    }
+
+    public async Task<QuestionBankSummaryResponse> Summary(string userId, Guid? contestId, CancellationToken ct)
+    {
+        await RequireContest(userId, contestId, ct);
+        return await repository.GetSummaryAsync(userId, ct, contestId);
+    }
+
+    private async Task RequireContest(string userId, Guid? contestId, CancellationToken ct)
+    {
+        if (contestId.HasValue && notices is not null && await notices.FindAsync(userId, contestId.Value, ct) is null)
+            throw new AppException(404, "Concurso não encontrado.");
+    }
 
     public async Task<Question> Import(string userId, ImportQuestionInput input, CancellationToken ct)
     {

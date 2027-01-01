@@ -25,15 +25,84 @@ public sealed class QuestionRepository(StudyDbContext db) : IQuestionRepository
         db.Questions.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == id, ct);
     public Task<Question?> FindByFingerprintAsync(string userId, string fingerprint, CancellationToken ct, Guid? contestId = null) =>
         db.Questions.Include(x => x.Topics).Include(x => x.Alternatives).FirstOrDefaultAsync(x => x.UserId == userId && x.ContestId == contestId && x.Fingerprint == fingerprint, ct);
-    public async Task<PageResponse<QuestionSummary>> ListAsync(string userId, int page, CancellationToken ct, Guid? contestId = null)
+    public async Task<PageResponse<QuestionSummary>> ListAsync(string userId, int page, CancellationToken ct, Guid? contestId = null,
+        IReadOnlyCollection<Guid>? topicIds = null, QuestionOrigin? origin = null, bool? available = null,
+        string? query = null, string? board = null)
     {
-        var query = db.Questions.AsNoTracking().Where(x => x.UserId == userId && x.ContestId == contestId);
-        var total = await query.CountAsync(ct);
-        var items = await query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((page - 1) * 20).Take(20)
-            .Select(x => new QuestionSummary(x.Id, x.Statement, x.Origin, x.Board, x.Exam, x.Year,
-                x.SourceUrl, x.Available, x.Topics.Select(t => t.TopicId).ToArray(), x.ContestId)).ToListAsync(ct);
-        return new(items, total, page);
+        var baseQuery = db.Questions.AsNoTracking().Where(x => x.UserId == userId && x.ContestId == contestId);
+        if (origin.HasValue)
+            baseQuery = baseQuery.Where(x => x.Origin == origin.Value);
+        if (available.HasValue)
+            baseQuery = baseQuery.Where(x => x.Available == available.Value);
+        if (topicIds is { Count: > 0 })
+            baseQuery = baseQuery.Where(x => x.Topics.Any(t => topicIds.Contains(t.TopicId)));
+
+        var hasQuery = !string.IsNullOrWhiteSpace(query);
+        var hasBoard = !string.IsNullOrWhiteSpace(board);
+        if (!hasQuery && !hasBoard)
+        {
+            var total = await baseQuery.CountAsync(ct);
+            var items = await ProjectSummaries(
+                baseQuery.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Skip((page - 1) * 20).Take(20), ct);
+            return new(items, total, page);
+        }
+
+        var normalizedQuery = hasQuery ? StudyRules.Normalize(query!) : "";
+        var normalizedBoard = hasBoard ? StudyRules.Normalize(board!) : "";
+        var candidates = await baseQuery
+            .Select(x => new { x.Id, x.Origin, x.Statement, x.Board, x.Exam, x.SourceReference, x.CreatedAt })
+            .ToListAsync(ct);
+
+        var matchedIds = candidates
+            .Where(x =>
+            {
+                if (hasBoard && !StudyRules.Normalize(x.Board).Contains(normalizedBoard, StringComparison.Ordinal))
+                    return false;
+                if (!hasQuery) return true;
+                if (StudyRules.Normalize(x.Statement).Contains(normalizedQuery, StringComparison.Ordinal)) return true;
+                if (StudyRules.Normalize(x.Exam).Contains(normalizedQuery, StringComparison.Ordinal)) return true;
+                if (StudyRules.Normalize(x.Board).Contains(normalizedQuery, StringComparison.Ordinal)) return true;
+                return x.Origin == QuestionOrigin.PreviousExam
+                    && !string.IsNullOrWhiteSpace(x.SourceReference)
+                    && StudyRules.Normalize(x.SourceReference).Contains(normalizedQuery, StringComparison.Ordinal);
+            })
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id)
+            .Select(x => x.Id)
+            .ToArray();
+
+        var pageIds = matchedIds.Skip((page - 1) * 20).Take(20).ToArray();
+        if (pageIds.Length == 0)
+            return new([], matchedIds.Length, page);
+
+        var loaded = (await ProjectSummaries(db.Questions.AsNoTracking().Where(x => x.UserId == userId && pageIds.Contains(x.Id)), ct))
+            .ToDictionary(x => x.Id);
+        var ordered = pageIds.Where(loaded.ContainsKey).Select(id => loaded[id]).ToArray();
+        return new(ordered, matchedIds.Length, page);
     }
+    public async Task<QuestionBankSummaryResponse> GetSummaryAsync(string userId, CancellationToken ct, Guid? contestId = null)
+    {
+        var rows = await db.Questions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.ContestId == contestId)
+            .Select(x => new { x.Available, x.Origin, x.Board })
+            .ToListAsync(ct);
+        var total = rows.Count;
+        var available = rows.Count(x => x.Available);
+        var previous = rows.Count(x => x.Origin == QuestionOrigin.PreviousExam);
+        var ai = rows.Count(x => x.Origin == QuestionOrigin.AiGenerated);
+        var boards = rows.Select(x => x.Board.Trim())
+            .Where(b => b.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(b => b, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return new(total, available, total - available, previous, ai, boards);
+    }
+    private Task<List<QuestionSummary>> ProjectSummaries(IQueryable<Question> query, CancellationToken ct) =>
+        query.Select(x => new QuestionSummary(
+            x.Id, x.Statement, x.Origin, x.Board, x.Exam, x.Year, x.SourceUrl, x.Available,
+            x.Topics.Select(t => t.TopicId).ToArray(), x.ContestId, x.Version,
+            db.Reports.Count(r => r.QuestionId == x.Id)))
+        .ToListAsync(ct);
     public async Task<IReadOnlyList<Question>> SelectRandomAsync(string userId, IReadOnlyCollection<Guid> topicIds,
         QuestionOrigin? origin, int count, CancellationToken ct, Guid? contestId = null)
     {
