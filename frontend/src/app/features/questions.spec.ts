@@ -395,4 +395,141 @@ describe('Questões por concurso', () => {
     expect(page.success()).toBe('');
     fixture.destroy();
   });
+
+  it('permite importar prova em PDF via FormData, valida arquivo no cliente, evita reenvio e descarta confirmação ao trocar concurso', async () => {
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    const pdfTabBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.tab-buttons button'))
+      .find(b => b.textContent?.includes('Importar prova (PDF)'))!;
+    expect(pdfTabBtn).toBeDefined();
+    pdfTabBtn.click();
+    await fixture.whenStable(); fixture.detectChanges();
+
+    // Client-side validation rejects non-PDF and > 15 MB files before sending
+    const badFile = new File(['abc'], 'prova.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    page.onPdfFileSelected('exam', { target: { files: [badFile], value: 'prova.docx' } } as unknown as Event);
+    expect(page.pdfFileError()).toContain('.pdf');
+    expect(page.pdfExamFile).toBeNull();
+
+    const bigFile = new File(['%PDF-1.4'], 'enorme.pdf', { type: 'application/pdf' });
+    Object.defineProperty(bigFile, 'size', { value: 16 * 1024 * 1024 });
+    page.onPdfFileSelected('exam', { target: { files: [bigFile], value: 'enorme.pdf' } } as unknown as Event);
+    expect(page.pdfFileError()).toContain('15 MB');
+    expect(page.pdfExamFile).toBeNull();
+
+    // Valid files + auto-classify mode (no topicId sent)
+    const examPdf = new File(['%PDF-1.4 exam'], 'prova-gcm.pdf', { type: 'application/pdf' });
+    const answerPdf = new File(['%PDF-1.4 key'], 'gabarito-gcm.pdf', { type: 'application/pdf' });
+    page.onPdfFileSelected('exam', { target: { files: [examPdf] } } as unknown as Event);
+    page.onPdfFileSelected('answer', { target: { files: [answerPdf] } } as unknown as Event);
+    expect(page.pdfFileError()).toBe('');
+
+    page.pdfBoard = 'VUNESP';
+    page.pdfExam = 'Prova GCM 2025';
+    page.pdfRole = 'Guarda Civil Municipal';
+    page.pdfYear = 2025;
+    page.pdfConfirmed = true;
+    fixture.detectChanges();
+
+    let finishUpload!: (value: unknown) => void;
+    api.post.mockReturnValueOnce(new Promise(resolve => { finishUpload = resolve; }));
+    const pendingUpload = page.submitPdfImport({ invalid: false } as NgForm);
+    fixture.detectChanges();
+    expect(page.busy()).toBe(true);
+    // Duplicate submission blocked while busy
+    await page.submitPdfImport({ invalid: false } as NgForm);
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    const [url, body] = api.post.mock.calls[0];
+    expect(url).toBe('/questions/import-pdf');
+    expect(body).toBeInstanceOf(FormData);
+    const fd = body as FormData;
+    expect(fd.get('contestId')).toBe('one');
+    expect(fd.get('topicId')).toBeNull();
+    expect(fd.get('board')).toBe('VUNESP');
+    expect(fd.get('exam')).toBe('Prova GCM 2025');
+    expect(fd.get('role')).toBe('Guarda Civil Municipal');
+    expect(fd.get('year')).toBe('2025');
+    expect(fd.get('officialAnswerConfirmed')).toBe('true');
+    expect(fd.get('examFile')).toBe(examPdf);
+    expect(fd.get('answerKeyFile')).toBe(answerPdf);
+
+    finishUpload({ id: 'pdf-job-1', kind: 'ImportExamPdf', status: 'Queued' });
+    await pendingUpload;
+    expect(page.busy()).toBe(false);
+    expect(page.success()).toContain('Importação de prova iniciada');
+    expect(page.pdfExamFile).toBeNull();
+
+    // Fixed topic mode + single PDF (no answerKeyFile) + stale confirmation discarded when contest changes
+    page.pdfAutoClassify = false;
+    page.pdfTopicId = 't1';
+    page.onPdfFileSelected('exam', { target: { files: [examPdf] } } as unknown as Event);
+    page.pdfBoard = 'VUNESP';
+    page.pdfExam = 'Prova Única 2025';
+    page.pdfYear = 2025;
+    page.pdfSourceUrl = 'https://www.vunesp.com.br/prova.pdf';
+    page.pdfConfirmed = true;
+    let finishSecond!: (value: unknown) => void;
+    api.post.mockReturnValueOnce(new Promise(resolve => { finishSecond = resolve; }));
+    const secondUpload = page.submitPdfImport({ invalid: false } as NgForm);
+    const [, secondBody] = api.post.mock.calls[1];
+    expect((secondBody as FormData).get('topicId')).toBe('t1');
+    expect((secondBody as FormData).get('answerKeyFile')).toBeNull();
+
+    TestBed.inject(Contests).choose('two');
+    await page.changeContest();
+    // Important #4: switching contests clears previous contest's PDF metadata
+    expect(page.pdfExam).toBe('');
+    expect(page.pdfYear).toBeNull();
+    expect(page.pdfSourceUrl).toBe('');
+    expect(page.pdfAutoClassify).toBe(true);
+    finishSecond({ id: 'pdf-job-2', kind: 'ImportExamPdf', status: 'Queued' });
+    await secondUpload;
+    expect(page.success()).toBe('');
+    fixture.destroy();
+  });
+
+  it('permite editar e reativar questão PreviousExam importada de PDF sem sourceUrl no painel do Bloco 2', async () => {
+    const pdfDetail = {
+      id: 'q-pdf-1', contestId: 'one', version: 1, available: false, origin: 'PreviousExam' as const,
+      statement: 'Enunciado importado de PDF sem link web oficial.',
+      alternatives: [
+        { id: 'a1', position: 0, text: 'Opção A' },
+        { id: 'a2', position: 1, text: 'Opção B' },
+      ],
+      correctIndex: 0, correctAlternativeId: 'a1', topicIds: ['t1'],
+      board: 'VUNESP', exam: 'Prova GCM 2025', role: 'Guarda Civil Municipal', year: 2025,
+      sourceUrl: null, answerSourceUrl: null, sourceReference: 'Guarda Civil Municipal, questão 1 (prova.pdf)',
+      model: null, rationale: null, createdAt: '2027-01-02T10:00:00Z',
+      reports: [{ id: 'r1', reason: 'Conferir pontuação.', createdAt: '2027-01-02T11:00:00Z' }],
+    };
+    api.get.mockImplementation((url: string) => Promise.resolve(
+      url === '/notices' ? [{ id: 'one', title: 'Concurso um', board: 'VUNESP' }] :
+      url === '/capabilities' ? { ai: true } :
+      url.startsWith('/topics') ? [{ id: 't1', name: 'Tema' }] :
+      url.startsWith('/questions/summary') ? { total: 1, available: 0, inReview: 1, previousExam: 1, aiGenerated: 0, boards: ['VUNESP'] } :
+      url === '/questions/q-pdf-1' ? pdfDetail :
+      url.startsWith('/questions') ? { items: [{ ...pdfDetail, reportCount: 1 }], total: 1, page: 1 } : []));
+    api.put.mockResolvedValue({ ...pdfDetail, available: true, version: 2 });
+
+    const fixture = TestBed.createComponent(QuestionsPage), page = fixture.componentInstance;
+    await fixture.whenStable(); fixture.detectChanges();
+
+    await page.openEditor('q-pdf-1', true);
+    await fixture.whenStable(); fixture.detectChanges();
+    const editor = fixture.nativeElement.querySelector('.question-editor') as HTMLElement;
+    const urlInput = editor.querySelector<HTMLInputElement>('[name="editSourceUrl"]')!;
+    expect(urlInput.required).toBe(false);
+
+    page.editOfficialConfirmed = true;
+    await page.saveEdit({ invalid: false } as NgForm);
+    expect(api.put).toHaveBeenCalledWith('/questions/q-pdf-1', expect.objectContaining({
+      sourceUrl: null,
+      available: true,
+      officialAnswerConfirmed: true,
+    }));
+    fixture.destroy();
+  });
 });

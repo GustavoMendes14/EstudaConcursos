@@ -17,9 +17,11 @@ public static class OfficialAnswerKey
             var heading = StudyRules.Normalize(question.AnswerSection);
             var matches = lines.Select((line, index) => (line, index)).Where(x => x.line == heading).ToArray();
             if (matches.Length != 1 || !IsHeading(heading)) return false;
-            var identity = Regex.Replace(heading, @"^CARGO\s*:\s*", "", RegexOptions.CultureInvariant, Timeout);
-            identity = Regex.Replace(identity, @"\s*[-–:]?\s*\bTIPO\s+\d+\b.*$", "", RegexOptions.CultureInvariant, Timeout).Trim();
-            if (identity != StudyRules.Normalize(question.Booklet)) return false;
+            var headingWithoutType = Regex.Replace(heading, @"\s*[-–:]?\s*\bTIPO\s+\d+\b.*$", "", RegexOptions.CultureInvariant, Timeout).Trim();
+            var identity = Regex.Replace(headingWithoutType, @"^CARGO\s*:\s*", "", RegexOptions.CultureInvariant, Timeout);
+            identity = Regex.Replace(identity, @"^(?:(?:OPCAO|PROVA|CADERNO)\s+[A-Z0-9]+\s*[-–:]\s*|\d{2,4}\s*[-–:]\s*)", "", RegexOptions.CultureInvariant, Timeout).Trim();
+            var normalizedBooklet = StudyRules.Normalize(question.Booklet);
+            if (identity != normalizedBooklet && headingWithoutType != normalizedBooklet) return false;
             var proof = StudyRules.Normalize(proofText[..Math.Min(proofText.Length, 2000)]);
             var types = Regex.Matches(heading, @"\bTIPO\s+\d+\b", RegexOptions.CultureInvariant, Timeout);
             var proofTypes = Regex.Matches(proof, @"\bTIPO\s+\d+\b", RegexOptions.CultureInvariant, Timeout)
@@ -66,7 +68,8 @@ public static class OfficialAnswerKey
         return answers.Count == 1 && answers[0] == "ABCDEF"[question.CorrectIndex].ToString();
     }
     private static bool IsHeading(string line) => Regex.IsMatch(line,
-        @"^(?:CARGO\s*:|.+\bTIPO\s+\d+\b)", RegexOptions.CultureInvariant, Timeout);
+        @"^(?:CARGO\s*:|.+\bTIPO\s+\d+\b|\d{2,4}\s*[-–:]\s*(?!(?:[A-F]\*?|ANULAD[AO]\*?|X|\*)(?:\s|$|[;,.]))[A-Z]{2,}|(?:OPCAO|PROVA|CADERNO)\s+[A-Z0-9]+\s*[-–:]\s*(?!(?:[A-F]\*?|ANULAD[AO]\*?|X|\*)(?:\s|$|[;,.]))\S+)",
+        RegexOptions.CultureInvariant, Timeout);
     private static bool IsKey(string value, bool changedKey) => Regex.IsMatch(value,
         changedKey ? @"^(?:[A-F]\*?|ANULAD[AO]|X|\*)$" : @"^(?:[A-F]|ANULAD[AO]|X|\*)$", RegexOptions.CultureInvariant, Timeout);
 }

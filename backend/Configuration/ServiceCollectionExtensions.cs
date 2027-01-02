@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<JobService>();
         services.AddScoped<AiWorkflows>();
         services.AddScoped<PreviousExamSearch>();
+        services.AddScoped<ExamPdfImportService>();
         services.AddScoped<ChatGptService>();
         return services;
     }

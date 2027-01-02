@@ -109,6 +109,14 @@
           @if (filteredChildren(items).length > childLimit()) { <button class="text-button" (click)="childLimit.set(childLimit() + 10)">Mostrar mais 10 tarefas · {{filteredChildren(items).length - childLimit()}} restantes</button> }
         </details>
       }
+      @if (job.kind === 'ImportExamPdf' && job.result?.imported !== undefined) {
+      <div class="search-metrics" aria-label="Resultado da importação por PDF">
+        <div><strong>{{job.result?.imported}}</strong><span>questões salvas</span></div>
+        <div><strong>{{job.result?.duplicates ?? 0}}</strong><span>já existentes</span></div>
+        <div><strong>{{job.result?.rejected ?? 0}}</strong><span>rejeitadas</span></div>
+      </div>
+      @if (job.result?.totalChunks) { <p class="muted">{{job.result?.chunksProcessed ?? 0}} / {{job.result?.totalChunks}} blocos analisados</p> }
+      }
       @if (job.kind === 'SearchSources' && job.result?.imported !== undefined) {
       @if (searchPhase(job)) { <p class="job-message" role="status">{{searchPhase(job)}}</p> }
       <div class="search-metrics" aria-label="Resultado da busca">

@@ -200,7 +200,11 @@ public sealed class QuestionService(IQuestionRepository repository, ITopicReposi
             Guard.Text(board, "Banca");
             Guard.Text(exam, "Concurso");
             nextSourceReference = Guard.Text(input.SourceReference ?? "", "Referência da questão", 300);
-            nextSourceUrl = Guard.HttpUrl(input.SourceUrl ?? "");
+            nextSourceUrl = !string.IsNullOrWhiteSpace(input.SourceUrl)
+                ? Guard.HttpUrl(input.SourceUrl)
+                : question.SourceUrl is not null
+                    ? Guard.HttpUrl("")
+                    : null;
             if ((statementChanged || alternativesChanged || correctChanged || reactivating) && !input.OfficialAnswerConfirmed)
                 throw new AppException(400, "Confirme o enunciado e o gabarito na fonte oficial antes de salvar alterações ou reativar uma questão de concurso anterior.");
         }
@@ -285,7 +289,7 @@ public sealed class QuestionService(IQuestionRepository repository, ITopicReposi
         await unitOfWork.SaveChangesAsync(ct);
     }
 
-    private static string ComputeFingerprint(string statement, string[] options)
+    internal static string ComputeFingerprint(string statement, string[] options)
     {
         var content = string.Join('|', StudyRules.Normalize(statement), string.Join('|', options.Select(StudyRules.Normalize)));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));

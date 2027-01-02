@@ -147,6 +147,40 @@
   color: #fff;
   border-color: #a62b1f;
 }
+.pdf-upload-box {
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: #fafbf8;
+}
+.pdf-upload-box input[type='file'] {
+  margin-top: 6px;
+}
+.file-selected-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.pdf-topic-mode {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 14px 0;
+}
+.pdf-topic-mode legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 6px;
+}
+.mode-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 @media (max-width: 900px) {
   .question-filters {
     grid-template-columns: 1fr 1fr;

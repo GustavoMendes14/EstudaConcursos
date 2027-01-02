@@ -1,11 +1,12 @@
 using EstudaConcursos.Application;
+using EstudaConcursos.Controllers.Requests;
 using EstudaConcursos.Domain;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 namespace EstudaConcursos.Controllers;
 
 [Route("api/questions")]
-public sealed class QuestionsController(QuestionService questions, AiWorkflows ai) : AuthenticatedController
+public sealed class QuestionsController(QuestionService questions, AiWorkflows ai, ExamPdfImportService examPdfImport) : AuthenticatedController
 {
     [HttpGet]
     public async Task<ActionResult<PageResponse<QuestionSummary>>> List(
@@ -34,6 +35,29 @@ public sealed class QuestionsController(QuestionService questions, AiWorkflows a
     [HttpPost("import")]
     public async Task<ActionResult<IdResponse>> Import([FromBody] ImportQuestionInput input, CancellationToken ct) =>
         Ok(new IdResponse((await questions.Import(UserId, input, ct)).Id));
+    [HttpPost("import-pdf")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(32 * 1024 * 1024)]
+    [EnableRateLimiting("ai")]
+    public async Task<ActionResult<JobResponse>> ImportPdf([FromForm] ImportExamPdfRequest input, CancellationToken ct)
+    {
+        await using var examStream = input.ExamFile.OpenReadStream();
+        await using var answerStream = input.AnswerKeyFile?.OpenReadStream();
+        var job = await examPdfImport.Enqueue(UserId, new ExamPdfImportInput(
+            input.ContestId,
+            input.TopicId,
+            input.Board,
+            input.Exam,
+            input.Role,
+            input.Year,
+            input.SourceUrl,
+            input.OfficialAnswerConfirmed,
+            new ExamPdfFileUpload(input.ExamFile.FileName, input.ExamFile.Length, examStream),
+            input.AnswerKeyFile is not null && answerStream is not null
+                ? new ExamPdfFileUpload(input.AnswerKeyFile.FileName, input.AnswerKeyFile.Length, answerStream)
+                : null), ct);
+        return Accepted($"/api/jobs/{job.Id}", job);
+    }
     [HttpPost("generate")]
     [EnableRateLimiting("ai")]
     public async Task<ActionResult<JobResponse>> Generate([FromBody] GenerateInput input, CancellationToken ct)

@@ -249,4 +249,52 @@ describe('Diagnóstico dos processamentos', () => {
     expect(fixture.nativeElement.textContent).toContain('Esta tentativa não registrou o motivo');
     expect(fixture.nativeElement.textContent).toContain('job-fixture');
   });
+
+  it('exibe métricas, motivos de rejeição e emite questionsSaved para ImportExamPdf', async () => {
+    const job: Job = {
+      ...failedJob(),
+      id: 'pdf-job',
+      kind: 'ImportExamPdf',
+      label: 'Prova GCM 2025',
+      status: 'Processing',
+      error: null,
+      result: {
+        imported: 0,
+        duplicates: 1,
+        rejected: 2,
+        chunksProcessed: 1,
+        totalChunks: 4,
+        rejectionReasons: [
+          { code: 'answer_key_mismatch', message: 'Gabarito oficial divergente, anulado ou ambíguo no PDF enviado', count: 2 },
+        ],
+        message: 'Analisando bloco 2 de 4.',
+      },
+    };
+    const api = { get: vi.fn().mockResolvedValue([job]) };
+    await TestBed.configureTestingModule({ imports: [JobsPanel], providers: [{ provide: Api, useValue: api }] }).compileComponents();
+    const fixture = TestBed.createComponent(JobsPanel);
+    const savedSpy = vi.fn();
+    fixture.componentInstance.questionsSaved.subscribe(savedSpy);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('Importação de prova (PDF)');
+    expect(root.textContent).toContain('1 / 4 blocos analisados');
+    expect(root.textContent).toContain('Gabarito oficial divergente');
+    expect(savedSpy).not.toHaveBeenCalled();
+
+    api.get.mockResolvedValue([{
+      ...job,
+      status: 'Partial',
+      result: { ...job.result, imported: 5, chunksProcessed: 4 },
+    }]);
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('5questões salvas');
+    expect(root.textContent).toContain('4 / 4 blocos analisados');
+    expect(savedSpy).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  });
 });

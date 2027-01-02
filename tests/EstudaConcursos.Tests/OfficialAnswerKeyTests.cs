@@ -86,4 +86,45 @@ public sealed class OfficialAnswerKeyTests
         Assert.False(PreviousExamSearch.Verified(q, "FGV", proof, key.Replace("* Gabarito alterado", "")));
         Assert.False(PreviousExamSearch.Verified(q, "FGV", proof, key.Replace("4 C*", "4 ANULADA")));
     }
+
+    [Fact]
+    public void NumberedAndPrefixedMultiCargoHeadingsMatchWithoutConfusingAnswerLines()
+    {
+        const string vunespKey = """
+            GABARITO OFICIAL
+            001 - Guarda Civil Municipal
+            01 - C
+            02 - B
+            10 - ANULADA
+            002 - Agente Administrativo
+            01 - A
+            02 - D
+            10 - B
+            """;
+        var proof = "VUNESP\nGuarda Civil Municipal\nQuestão 01...";
+        var gcm = new FoundExamQuestion(
+            "Enunciado de Guarda Civil Municipal.", ["A", "B", "C", "D"], 2,
+            1, "Guarda Civil Municipal", "VUNESP", "Prefeitura", "Guarda Civil Municipal", 2025,
+            "", "", "001 - Guarda Civil Municipal");
+
+        Assert.True(OfficialAnswerKey.Matches(gcm, proof, vunespKey));
+        Assert.True(OfficialAnswerKey.Matches(gcm with { Booklet = "001 - Guarda Civil Municipal" }, proof, vunespKey));
+        Assert.False(OfficialAnswerKey.Matches(gcm with { AnswerSection = "" }, proof, vunespKey));
+        Assert.False(OfficialAnswerKey.Matches(gcm with { Number = 10, CorrectIndex = 0 }, proof, vunespKey));
+        Assert.False(OfficialAnswerKey.Matches(gcm with { AnswerSection = "01 - C", Booklet = "C" }, proof, vunespKey));
+        Assert.False(OfficialAnswerKey.Matches(gcm with { AnswerSection = "10 - ANULADA", Booklet = "ANULADA" }, proof, vunespKey));
+        Assert.False(OfficialAnswerKey.Matches(gcm with { AnswerSection = "002 - Agente Administrativo", CorrectIndex = 0 }, proof, vunespKey));
+
+        const string prefixedKey = """
+            GABARITO OFICIAL
+            OPÇÃO 001 - Analista de Tecnologia
+            1 C 2 B
+            CADERNO A - Analista de Tecnologia
+            1 A 2 D
+            """;
+        var opQuestion = Question(1, 2, "OPÇÃO 001 - Analista de Tecnologia");
+        Assert.True(OfficialAnswerKey.Matches(opQuestion, Proof.Replace("TIPO 1 – BRANCA", ""), prefixedKey));
+        var cadernoQuestion = Question(1, 0, "CADERNO A - Analista de Tecnologia");
+        Assert.True(OfficialAnswerKey.Matches(cadernoQuestion, Proof.Replace("TIPO 1 – BRANCA", ""), prefixedKey));
+    }
 }

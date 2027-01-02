@@ -15,6 +15,9 @@
   <button [class.selected]="tab() === 'import'" (click)="select('import')">
     Importar questão ＋
   </button>
+  <button [class.selected]="tab() === 'import-pdf'" (click)="select('import-pdf')">
+    Importar prova (PDF)
+  </button>
   <button [class.selected]="tab() === 'generate'" (click)="select('generate')">
     Gerar com IA ✧
   </button>
@@ -128,7 +131,8 @@
     <div class="form-grid">
       <label>
         Link da fonte oficial
-        <input type="url" name="editSourceUrl" [(ngModel)]="editSourceUrl" required pattern="https://.*" />
+        @if (!detail.sourceUrl) { <span class="optional">opcional</span> }
+        <input type="url" name="editSourceUrl" [(ngModel)]="editSourceUrl" [required]="!!detail.sourceUrl" pattern="https://.*" />
       </label>
       <label>
         Referência da questão
@@ -407,6 +411,133 @@
   <p class="loading" role="status">Carregando questões…</p>
   }
 </section>
+} @else if (tab() === 'import-pdf') {
+<form #pdfForm="ngForm" (ngSubmit)="submitPdfImport(pdfForm)" class="card form-card wide-form">
+  <span class="eyebrow">IMPORTAÇÃO EM LOTE COM CONFERÊNCIA OFICIAL</span>
+  <h2>Importar prova completa (PDF)</h2>
+  <p class="section-description">
+    Envie o PDF da prova objetiva e o PDF do gabarito oficial (ou um PDF único contendo ambos).
+    A IA extrai e classifica as questões, mas somente enunciados, alternativas e gabaritos comprovados nos PDFs entram no banco como <strong>Concurso anterior</strong>.
+  </p>
+  @if (!ai()) {
+  <p class="alert">
+    A IA ainda não está configurada na sua conta. Conecte o ChatGPT ou configure a API na página IA e ChatGPT para extrair provas em lote.
+  </p>
+  }
+  @if (!topics().length) {
+  <p class="alert">
+    Este concurso ainda não possui temas cadastrados. Analise o edital ou crie ao menos um tema em “Meus temas” antes de importar.
+  </p>
+  }
+  @if (pdfFileError()) {
+  <p class="alert error" role="alert">{{pdfFileError()}}</p>
+  }
+  <div class="form-grid">
+    <div class="pdf-upload-box">
+      <label>
+        PDF da prova objetiva
+        <span class="optional">obrigatório · até 15 MB</span>
+        <input
+          #pdfExamInput
+          type="file"
+          name="pdfExamFile"
+          accept=".pdf,application/pdf"
+          (change)="onPdfFileSelected('exam', $event)"
+        />
+      </label>
+      @if (pdfExamFile; as f) {
+      <div class="file-selected-row">
+        <span><strong>{{f.name}}</strong> · {{formatFileSize(f.size)}}</span>
+        <button type="button" class="text-button" (click)="clearPdfFile('exam')">Remover</button>
+      </div>
+      }
+    </div>
+    <div class="pdf-upload-box">
+      <label>
+        PDF do gabarito oficial
+        <span class="optional">opcional se já estiver no PDF da prova · até 15 MB</span>
+        <input
+          #pdfAnswerInput
+          type="file"
+          name="pdfAnswerFile"
+          accept=".pdf,application/pdf"
+          (change)="onPdfFileSelected('answer', $event)"
+        />
+      </label>
+      @if (pdfAnswerFile; as f) {
+      <div class="file-selected-row">
+        <span><strong>{{f.name}}</strong> · {{formatFileSize(f.size)}}</span>
+        <button type="button" class="text-button" (click)="clearPdfFile('answer')">Remover</button>
+      </div>
+      }
+    </div>
+  </div>
+  <fieldset class="pdf-topic-mode">
+    <legend>Vinculação aos temas do concurso</legend>
+    <div class="mode-toggle">
+      <label class="checkbox-label">
+        <input type="radio" name="pdfTopicMode" [value]="true" [(ngModel)]="pdfAutoClassify" />
+        <span>Classificar automaticamente nos temas do concurso ({{topics().length}} temas)</span>
+      </label>
+      <label class="checkbox-label">
+        <input type="radio" name="pdfTopicMode" [value]="false" [(ngModel)]="pdfAutoClassify" />
+        <span>Vincular todas as questões a um tema específico</span>
+      </label>
+    </div>
+    @if (!pdfAutoClassify) {
+    <label>
+      Tema de destino
+      <select name="pdfTopicId" [(ngModel)]="pdfTopicId" required>
+        <option value="" disabled>Selecione um tema</option>
+        @for (t of topics(); track t.id) {
+        <option [value]="t.id">{{t.name}}</option>
+        }
+      </select>
+    </label>
+    }
+  </fieldset>
+  <div class="form-grid">
+    <label>
+      Banca
+      <input name="pdfBoard" [(ngModel)]="pdfBoard" required maxlength="150" placeholder="Ex.: VUNESP" />
+    </label>
+    <label>
+      Prova / Concurso de origem
+      <input name="pdfExam" [(ngModel)]="pdfExam" required maxlength="300" placeholder="Ex.: Prefeitura de Campinas — GCM 2025" />
+    </label>
+    <label>
+      Cargo / Caderno
+      <span class="optional">opcional · ajuda em gabaritos multi-cargo</span>
+      <input name="pdfRole" [(ngModel)]="pdfRole" maxlength="300" placeholder="Ex.: Guarda Civil Municipal" />
+    </label>
+    <label>
+      Ano
+      <span class="optional">opcional</span>
+      <input type="number" name="pdfYear" [(ngModel)]="pdfYear" min="1900" max="2100" />
+    </label>
+  </div>
+  <label>
+    Link oficial da prova
+    <span class="optional">opcional · HTTPS</span>
+    <input type="url" name="pdfSourceUrl" [(ngModel)]="pdfSourceUrl" pattern="https://.*" placeholder="https://…" />
+  </label>
+  <label class="checkbox-label official-confirm-box">
+    <input type="checkbox" name="pdfConfirmed" [(ngModel)]="pdfConfirmed" required />
+    <span>Confirmo que o gabarito enviado é oficial e definitivo.</span>
+  </label>
+  <p class="muted">
+    PDFs precisam conter camada de texto selecionável (arquivos digitalizados/escaneados sem OCR são recusados na validação).
+    Os arquivos temporários são removidos automaticamente após a conclusão da importação.
+  </p>
+  <button
+    type="submit"
+    class="button primary"
+    [attr.aria-busy]="busy()"
+    [disabled]="pdfForm.invalid || busy() || !contests.id() || !ai() || !pdfExamFile || !pdfConfirmed || (!pdfAutoClassify && !pdfTopicId) || (pdfAutoClassify && !topics().length)"
+  >
+    {{busy() ? 'Validando e enviando PDFs…' : 'Importar questões do PDF →'}}
+  </button>
+</form>
 } @else {
 <form #form="ngForm" (ngSubmit)="submit(form)" class="card form-card wide-form">
   <span class="eyebrow">

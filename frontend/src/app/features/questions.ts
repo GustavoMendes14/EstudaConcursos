@@ -32,12 +32,15 @@ export class QuestionsPage {
   private detailRequest = 0;
   private topicsRequest = 0;
   private editorSection = viewChild<ElementRef<HTMLElement>>('editorSection');
+  private jobsPanel = viewChild(JobsPanel);
+  private pdfExamInput = viewChild<ElementRef<HTMLInputElement>>('pdfExamInput');
+  private pdfAnswerInput = viewChild<ElementRef<HTMLInputElement>>('pdfAnswerInput');
 
   allTopics = false;
   topics = signal<Topic[]>([]);
   questions = signal<Page<Question> | null>(null);
   summary = signal<QuestionBankSummary | null>(null);
-  tab = signal<'list' | 'import' | 'generate' | 'research'>('list');
+  tab = signal<'list' | 'import' | 'import-pdf' | 'generate' | 'research'>('list');
   error = signal('');
   success = signal('');
   busy = signal(false);
@@ -90,6 +93,20 @@ export class QuestionsPage {
   sourceReference = '';
   confirmed = false;
 
+  // Batch exam PDF import fields
+  readonly maxPdfBytes = 15 * 1024 * 1024;
+  pdfExamFile: File | null = null;
+  pdfAnswerFile: File | null = null;
+  pdfAutoClassify = true;
+  pdfTopicId = '';
+  pdfBoard = '';
+  pdfExam = '';
+  pdfRole = '';
+  pdfYear: number | null = null;
+  pdfSourceUrl = '';
+  pdfConfirmed = false;
+  pdfFileError = signal('');
+
   constructor() {
     effect(() => {
       const detail = this.editing();
@@ -112,6 +129,8 @@ export class QuestionsPage {
       this.topics.set(topics);
       this.ai.set(capabilities.ai);
       this.board = this.contests.selected()?.board ?? '';
+      this.pdfBoard = this.board;
+      this.pdfRole = this.contests.selected()?.role ?? '';
       await Promise.all([this.loadSummary(), this.load(1)]);
     } catch (e) {
       this.error.set(message(e));
@@ -187,11 +206,12 @@ export class QuestionsPage {
     await this.load(1);
   }
 
-  select(tab: 'list' | 'import' | 'generate' | 'research'): void {
+  select(tab: 'list' | 'import' | 'import-pdf' | 'generate' | 'research'): void {
     this.tab.set(tab);
     if (tab !== 'list') this.closeEditor();
     this.error.set('');
     this.success.set('');
+    this.pdfFileError.set('');
   }
 
   async changeContest(): Promise<void> {
@@ -201,6 +221,17 @@ export class QuestionsPage {
     this.topicId = '';
     this.allTopics = false;
     this.board = this.contests.selected()?.board ?? '';
+    this.pdfBoard = this.board;
+    this.pdfRole = this.contests.selected()?.role ?? '';
+    this.pdfExam = '';
+    this.pdfYear = null;
+    this.pdfSourceUrl = '';
+    this.pdfAutoClassify = true;
+    this.pdfTopicId = '';
+    this.pdfConfirmed = false;
+    this.clearPdfFile('exam');
+    this.clearPdfFile('answer');
+    this.pdfFileError.set('');
     this.researchBoard = '';
     this.filterStatus.set('all');
     this.filterQuery = '';
@@ -335,7 +366,7 @@ export class QuestionsPage {
         exam: this.editExam,
         role: this.editRole,
         year: this.editYear,
-        sourceUrl: detail.origin === 'PreviousExam' ? this.editSourceUrl : null,
+        sourceUrl: detail.origin === 'PreviousExam' ? this.editSourceUrl.trim() || null : null,
         sourceReference: detail.origin === 'PreviousExam' ? this.editSourceReference : null,
         rationale: this.editRationale.trim() || null,
         available: this.editAvailable,
@@ -468,6 +499,100 @@ export class QuestionsPage {
       }
     } catch (e) {
       this.error.set(message(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  onPdfFileSelected(kind: 'exam' | 'answer', event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    this.pdfFileError.set('');
+    if (!file) {
+      if (kind === 'exam') this.pdfExamFile = null;
+      else this.pdfAnswerFile = null;
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      this.pdfFileError.set('Selecione apenas arquivos com extensão .pdf.');
+      if (kind === 'exam') this.pdfExamFile = null;
+      else this.pdfAnswerFile = null;
+      if (input) input.value = '';
+      return;
+    }
+    if (file.size < 5 || file.size > this.maxPdfBytes) {
+      this.pdfFileError.set('Cada arquivo PDF deve ter até 15 MB.');
+      if (kind === 'exam') this.pdfExamFile = null;
+      else this.pdfAnswerFile = null;
+      if (input) input.value = '';
+      return;
+    }
+    if (kind === 'exam') this.pdfExamFile = file;
+    else this.pdfAnswerFile = file;
+  }
+
+  clearPdfFile(kind: 'exam' | 'answer'): void {
+    if (kind === 'exam') {
+      this.pdfExamFile = null;
+      const el = this.pdfExamInput()?.nativeElement;
+      if (el) el.value = '';
+    } else {
+      this.pdfAnswerFile = null;
+      const el = this.pdfAnswerInput()?.nativeElement;
+      if (el) el.value = '';
+    }
+  }
+
+  formatFileSize(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  async submitPdfImport(form: NgForm): Promise<void> {
+    const contestId = this.contests.id();
+    if (
+      form.invalid ||
+      this.busy() ||
+      !contestId ||
+      !this.ai() ||
+      !this.pdfExamFile ||
+      !this.pdfConfirmed ||
+      (!this.pdfAutoClassify && !this.pdfTopicId) ||
+      (this.pdfAutoClassify && !this.topics().length)
+    ) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.pdfFileError.set('');
+    try {
+      const fd = new FormData();
+      fd.append('examFile', this.pdfExamFile);
+      if (this.pdfAnswerFile) fd.append('answerKeyFile', this.pdfAnswerFile);
+      fd.append('contestId', contestId);
+      if (!this.pdfAutoClassify && this.pdfTopicId) fd.append('topicId', this.pdfTopicId);
+      fd.append('board', this.pdfBoard.trim());
+      fd.append('exam', this.pdfExam.trim());
+      if (this.pdfRole.trim()) fd.append('role', this.pdfRole.trim());
+      if (this.pdfYear !== null && this.pdfYear !== undefined) fd.append('year', String(this.pdfYear));
+      if (this.pdfSourceUrl.trim()) fd.append('sourceUrl', this.pdfSourceUrl.trim());
+      fd.append('officialAnswerConfirmed', String(this.pdfConfirmed));
+
+      await this.api.post('/questions/import-pdf', fd);
+      if (contestId !== this.contests.id()) return;
+      this.clearPdfFile('exam');
+      this.clearPdfFile('answer');
+      this.pdfExam = '';
+      this.pdfYear = null;
+      this.pdfSourceUrl = '';
+      this.pdfConfirmed = false;
+      this.success.set(
+        'Importação de prova iniciada. Acompanhe o processamento abaixo; as questões confirmadas aparecerão automaticamente no banco.',
+      );
+      void this.jobsPanel()?.load();
+    } catch (e) {
+      if (contestId === this.contests.id()) this.error.set(message(e));
     } finally {
       this.busy.set(false);
     }

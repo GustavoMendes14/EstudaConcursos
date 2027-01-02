@@ -23,7 +23,8 @@ public sealed record SourceSearchResult(SourceCandidate[] Sources);
 public sealed class AiWorkflows(INoticeRepository notices, IStudyRepository studies, IUnitOfWork unitOfWork,
     IAiClient ai, TopicService topics, QuestionService questions, JobService jobs,
     INoticeFileStorage storage, IPdfTextExtractor pdfExtractor, PreviousExamSearch? previousExams = null,
-    SimulationService? simulations = null, TopicGuideService? guides = null, CalendarService? calendar = null)
+    SimulationService? simulations = null, TopicGuideService? guides = null, CalendarService? calendar = null,
+    ExamPdfImportService? examPdfImport = null)
 {
     public static readonly object QuestionSchema = AiSchema.Object(("statement", AiSchema.Text),
         ("alternatives", AiSchema.Array(AiSchema.Text)), ("correctIndex", AiSchema.Integer), ("rationale", AiSchema.Text));
@@ -107,6 +108,9 @@ public sealed class AiWorkflows(INoticeRepository notices, IStudyRepository stud
                 break;
             case JobKind.SearchSources:
                 await Search(job, ct);
+                break;
+            case JobKind.ImportExamPdf:
+                await (examPdfImport ?? throw new AppException(503, "Importação de prova por PDF indisponível.")).Process(job, ct);
                 break;
         }
     }

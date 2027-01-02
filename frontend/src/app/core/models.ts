@@ -215,7 +215,7 @@ export interface CalendarContest {
 }
 export interface Job {
   id: string;
-  kind: 'AnalyzeNotice' | 'GenerateQuestions' | 'SearchSources' | 'GenerateAllTopics' | 'ResearchContest' | 'AnalyzeSimulation' | 'GenerateSimulation' | 'GenerateSimulationPart' | 'PrepareSimulation' | 'GenerateTopicGuide' | 'GenerateTopicGuides' | 'ExtractNoticeDates';
+  kind: 'AnalyzeNotice' | 'GenerateQuestions' | 'SearchSources' | 'GenerateAllTopics' | 'ResearchContest' | 'AnalyzeSimulation' | 'GenerateSimulation' | 'GenerateSimulationPart' | 'PrepareSimulation' | 'GenerateTopicGuide' | 'GenerateTopicGuides' | 'ExtractNoticeDates' | 'ImportExamPdf';
   contestId?: string | null;
   parentJobId?: string | null;
   label?: string | null;
@@ -236,6 +236,8 @@ export interface Job {
     sourcesProcessed?: number;
     unreadableSources?: number;
     extractedCandidates?: number;
+    chunksProcessed?: number;
+    totalChunks?: number;
     sourceFailures?: { host: string; code: string; httpStatus: number | null }[];
     queued?: number;
     running?: number;

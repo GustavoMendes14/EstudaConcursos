@@ -51,6 +51,7 @@ export class JobsPanel implements OnDestroy {
     PrepareSimulation: 'Nova prova a partir do edital',
     GenerateTopicGuide: 'Material de estudo por tema',
     GenerateTopicGuides: 'Materiais para todos os temas',
+    ImportExamPdf: 'Importação de prova (PDF)',
   };
   childFilter = signal<'all' | 'attention' | 'active'>('all');
   childLimit = signal(10);
@@ -100,7 +101,7 @@ export class JobsPanel implements OnDestroy {
       const saved = (j?: Job): number => (j?.result?.imported ?? 0) + (j?.result?.accepted ?? 0) + (j?.result?.completed ?? 0);
       const changed = (this.mode() === 'questions' || this.mode() === 'study') && next.some(j =>
         (this.mode() === 'study' ? ['GenerateQuestions', 'GenerateAllTopics'] :
-          ['SearchSources', 'ResearchContest', 'GenerateQuestions', 'GenerateAllTopics']).includes(j.kind) &&
+          ['SearchSources', 'ResearchContest', 'GenerateQuestions', 'GenerateAllTopics', 'ImportExamPdf']).includes(j.kind) &&
         (this.mode() !== 'study' || j.contestId === this.contests.id()) && saved(j) > saved(previous.get(j.id)));
       const datesChanged = this.mode() === 'calendar' && next.some(j => ['AnalyzeNotice', 'ExtractNoticeDates'].includes(j.kind) &&
         ['Completed', 'Partial', 'Failed'].includes(j.status) && previous.get(j.id)?.status !== j.status);

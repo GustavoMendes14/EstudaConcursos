@@ -376,6 +376,43 @@ public sealed class QuestionManagementTests : IAsyncLifetime
         Assert.True(updated.Available);
         Assert.Equal(2, updated.Version);
         Assert.Equal(QuestionOrigin.PreviousExam, updated.Origin);
+
+        // Existing PreviousExam that ALREADY had SourceUrl must keep requiring a valid HTTPS SourceUrl
+        var clearedExistingUrl = await Assert.ThrowsAsync<AppException>(() => service.Update("alice", qPrev.Id, new(
+            updated.Statement, ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"], 2,
+            [t1.Id], "VUNESP", "Concurso Exemplo", "Analista", 2026,
+            null, "Caderno 1, Q12", "Comentário opcional.", true, true), default));
+        Assert.Equal(400, clearedExistingUrl.Status);
+
+        // Review Focus #4: PreviousExam imported from PDF with SourceUrl == null allows editing & reactivating with SourceUrl == null
+        var qPdf = await service.Save("alice", "Questão importada de PDF sem URL oficial para teste do Bloco 2.",
+            ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"], 1, [t1.Id],
+            QuestionOrigin.PreviousExam, "VUNESP", "Concurso PDF", "Analista", 2025,
+            null, "prova.pdf, questão 1", null, null, default, c1.Id);
+        await service.Report("alice", qPdf.Id, new("Conferir enunciado importado de PDF."), default);
+
+        // Still rejects invalid non-HTTPS URL when provided
+        var invalidPdfUrl = await Assert.ThrowsAsync<AppException>(() => service.Update("alice", qPdf.Id, new(
+            qPdf.Statement, ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"], 1,
+            [t1.Id], "VUNESP", "Concurso PDF", "Analista", 2025,
+            "http://inseguro.example.com/prova.pdf", "prova.pdf, questão 1", null, true, true), default));
+        Assert.Equal(400, invalidPdfUrl.Status);
+
+        // Still requires OfficialAnswerConfirmed when editing/reactivating
+        var unconfirmedPdf = await Assert.ThrowsAsync<AppException>(() => service.Update("alice", qPdf.Id, new(
+            "Enunciado importado de PDF ajustado sem confirmação.", ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"], 1,
+            [t1.Id], "VUNESP", "Concurso PDF", "Analista", 2025,
+            null, "prova.pdf, questão 1", null, true, false), default));
+        Assert.Equal(400, unconfirmedPdf.Status);
+
+        // Succeeds with null SourceUrl and OfficialAnswerConfirmed = true
+        var updatedPdf = await service.Update("alice", qPdf.Id, new(
+            "Enunciado importado de PDF revisado e reativado com sucesso.", ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"], 3,
+            [t1.Id], "VUNESP", "Concurso PDF", "Analista", 2025,
+            null, "prova.pdf, questão 1", "Gabarito conferido no PDF.", true, true), default);
+        Assert.True(updatedPdf.Available);
+        Assert.Equal(2, updatedPdf.Version);
+        Assert.Null(updatedPdf.SourceUrl);
     }
 
     [Fact]
